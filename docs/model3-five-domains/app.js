@@ -340,6 +340,10 @@ function detail(){
   if(record.children.length)a.append(button(state.fraction>.01?'合拢本层':base?'展开五大功能域':'展开本层',()=>changeOpen(state.fraction>.01?0:1),'primary'));
   if(resumePoint?.state.kind==='lesson')a.append(button('返回讲解步骤',resume,'primary'));
   if(!base||state.fraction>.01)a.append(button('返回上一步',back));
+  if(['steer','rackassy','rack','epas','column','steerwheel'].includes(record.id)){
+    const variant=make('a','前轴线控转向模型 ↗');variant.href='sbw.html';
+    variant.target='_blank';variant.rel='noopener';a.append(variant);
+  }
   if(base&&!state.fraction)a.append(button('开始系统讲解',()=>openFilm('overview')),button('行驶动画 · 弯道切入',()=>openFilm()));
   if(record.children.length&&(!base||state.fraction>.01)){
     const lab=make('label','展开间距','range'),slider=make('input');slider.type='range';slider.min='0';slider.max='100';
@@ -386,6 +390,7 @@ function render(resetDir=false,pose=null,immediate=false){
   }
   overlays.clear();
   if(drive){
+    el('sbw-alt').hidden=!['lateral','turn'].includes(state.course);
     el('narrative').hidden=true;el('overlay-legend').hidden=true;
     el('crumbs').replaceChildren(button(mode==='core'?'智驾课堂':'系统演示',()=>showLessonMenu(mode)));
     el('heading').textContent=state.course===model.caseStudy.id?'弯道切入与跟车减速':lessons.get(state.course).title;
@@ -461,6 +466,7 @@ async function boot(){
 }
 el('home').onclick=home;
 el('film-play').onclick=()=>film?.toggle();
+el('sbw-alt').onclick=()=>film?.pause();
 el('film-return').onclick=resume;
 el('film-seek').oninput=e=>{const time=Number(e.target.value);film.pause();film.seek(time);};
 el('film-study').onclick=()=>startLesson(state.course);

@@ -15,6 +15,7 @@
 .topic-group h3{margin:17px 2px 5px;font-size:.98rem;color:#175563}
 .topic-group:first-child h3{margin-top:5px}
 .film-foot,.film-links{flex-wrap:wrap}.film-links{display:flex;gap:6px}
+#sbw-alt,.actions a[href="sbw.html"]{align-self:center;padding:6px 9px;color:#12596a;font-weight:650}
 .chip-link{display:block;padding:12px;margin:8px 0;border:1px solid #9dbec9;border-radius:4px;background:#e0f1f2;color:#174f61;text-decoration:none;font-weight:650}
 .row-main small{color:#4f6878;line-height:1.5;font-size:.86rem}
 #narrative{border-left:3px solid #0b8f98;margin:10px 0 5px;padding:0 0 0 13px}
