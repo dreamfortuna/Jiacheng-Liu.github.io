@@ -2,10 +2,24 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>前轴线控转向 · AI 系统工程</title>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
-<link rel="stylesheet" href="sbw.css"></head><body>
-<header><a href="./?lesson=lateral">← 横向控制课</a><span>AI 系统工程</span></header>
-<main><h1>前轴线控转向</h1>
-<p class="intro">方向盘给出转角请求，独立前轴执行器推动齿条。车轮位置反馈到控制器，路感电机向驾驶员施加反力矩。</p>
+<link rel="stylesheet" href="sbw.css"><meta name="theme-color" content="#0b1016"><link rel="icon" type="image/svg+xml" href="emblem.svg">
+<link rel="stylesheet" href="navigation.css"><link rel="stylesheet" href="reference.css"></head><body class="sbw-page">
+<header class="crown">
+  <a class="wordmark" href="./" aria-label="AI 系统工程首页">
+    <svg viewBox="0 0 42 32" aria-hidden="true"><path d="M0 21 26 14 26 21 0 28ZM8 10 34 3 34 10 8 17ZM16 25 42 18 42 25 16 32Z"/></svg>
+    AI 系统工程<span>应用层</span>
+  </a>
+  <nav class="tabs" aria-label="主导航">
+    <a id="mode-start" href="./">首页</a>
+    <a id="mode-tree" href="./?view=tree">自由拆解</a>
+    <a id="mode-lesson" href="./?lesson=overview">系统演示</a>
+    <a id="mode-core" aria-current="page" href="./?case=cutin">智驾课堂</a>
+    <a id="mode-atlas" href="atlas.html">原厂图册</a>
+  </nav>
+  <div class="navTools"><a class="returnPage" href="./?lesson=lateral">横向控制　↗</a></div>
+</header>
+<main><h1>前轴线控转向</h1><span class="distinction">架构对照 · Model 3 实车采用电动助力转向</span>
+<p class="intro">方向盘发出转角请求，前轴执行器推动齿条。控制器接收位置反馈，路感电机向驾驶员提供反力矩。</p>
 <div class="workspace"><section class="view"><div class="stage"><canvas id="scene" aria-label="可旋转和点选的前轴线控转向模型"></canvas>
 <div class="legend"><span>转角与执行请求</span><span>位置与路感反馈</span></div><p id="load" role="status">加载转向总成…</p></div>
 <div class="controls"><button id="play" disabled>播放</button><label class="seek">演示进度<input id="time" type="range" min="0" max="9" step=".01" value="0" disabled></label><output id="clock">0.0 s</output><button id="explode" aria-pressed="false" disabled>拆开总成</button><button id="reset" disabled>复位视角</button></div></section>
@@ -15,5 +29,5 @@
 <h2>总成与零件</h2><label class="choose">选择总成<select id="parts" disabled><option>加载中</option></select></label>
 <p id="desc">点选模型可查看部件。</p><label><input id="isolate" type="checkbox" disabled> 仅看该总成</label><details><summary>查看总成零件</summary><ul id="children"></ul></details>
 </aside></div>
-<footer>　教学变体 · 仅演示前轴。尺寸、控制响应与力矩均为示例值。架构参考 <a href="https://www.tesla.com/ownersmanual/cybertruck/en_us/GUID-46420EE2-F6B0-4E95-88D5-E50CB3061101.html">Tesla 线控转向说明</a>、<a href="https://service.tesla.com/docs/Cybertruck/ServiceManual/en-us/GUID-0CA501BB-0F16-4991-998F-2A0A9543FA45.html">路感执行器</a>和<a href="https://service.tesla.com/docs/Cybertruck/ServiceManual/en-us/GUID-1D80BDD0-BED7-4699-947D-5A954671535E.html">前转向执行器</a>。</footer>
-</main><script type="module" src="sbw.js"></script></body></html>
+<footer>仅演示前轴，尺寸、控制响应与力矩均为示例值。架构参考 <a href="https://www.tesla.com/ownersmanual/cybertruck/en_us/GUID-46420EE2-F6B0-4E95-88D5-E50CB3061101.html">Tesla 线控转向说明</a>、<a href="https://service.tesla.com/docs/Cybertruck/ServiceManual/en-us/GUID-0CA501BB-0F16-4991-998F-2A0A9543FA45.html">路感执行器</a>和<a href="https://service.tesla.com/docs/Cybertruck/ServiceManual/en-us/GUID-1D80BDD0-BED7-4699-947D-5A954671535E.html">前转向执行器</a>。</footer>
+</main><script type="module" src="sbw.js?v=studio1"></script></body></html>

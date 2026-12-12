@@ -15,7 +15,29 @@ let model,notes,core,nodes,lessons,view,lab,overlays,ready=false,treeHistory=[],
 let state={kind:'tree',id:'HIGHLAND',fraction:0};
 let lessonMenu=false,query='',labelsOn=true;
 let detailReady=false, detailLoad=null, navigation=0, playing=false, timer=0;
-let film=null;
+let film=null,filmSource,filmLoad,overviewLoad,initializing,routeTicket=0;
+const drivingBytes=()=>assetBytes('assets/driving.glb','1','assets/highland.glb');
+function routeChanged(){
+  const isCase=(state.course||state.lesson)===model.caseStudy.id;
+  const query=state.kind==='tree'?(state.id===model.root&&!state.fraction?'view=tree':'node='+encodeURIComponent(state.id)+(state.fraction?'':'&assembled=1')):
+    (isCase?'case=cutin':'lesson='+encodeURIComponent(state.course||state.lesson))+
+    (state.kind==='lesson'?'&'+(isCase?'stage':'step')+'='+(state.step+1):'');
+  document.dispatchEvent(new CustomEvent('model-view',{detail:{tab:mode,query,title:el('heading').textContent}}));
+}
+function loadFor(next,overview){
+  if(next.kind==='film'){
+    if(filmSource)return;
+    if(detailReady){filmSource=view;return;}
+    return filmLoad??=drivingBytes().then(bytes=>view.readAssembly(bytes)).then(source=>{filmSource=source;}).finally(()=>{filmLoad=null;});
+  }
+  if(detailReady)return;
+  if(detailLoad)return detailLoad;
+  if(overview){
+    if(view.root)return;
+    return overviewLoad??=view.loadOverview().finally(()=>{overviewLoad=null;});
+  }
+  return detailLoad=Promise.resolve(overviewLoad).then(()=>view.loadDetail()).then(()=>{detailReady=true;}).finally(()=>{detailLoad=null;});
+}
 const evidenceNames={oem:'Tesla 公开资料',principle:'通用工程原理',example:'教学示例'};
 const isCore=()=>state.kind==='lesson'&&lessons.get(state.lesson)?.core===true;
 const inCase=()=>state.kind==='lesson'&&state.lesson===model.caseStudy.id;
@@ -42,25 +64,28 @@ function transition(next,options={}){
   const progress=el('progress');
   progress.classList.remove('error');progress.querySelector('.retry')?.remove();
   const overview=next.kind==='tree'&&next.id===model.root||next.kind==='lesson'&&next.lesson==='overview';
-  if(!overview&&!detailReady){
+  const load=loadFor(next,overview);
+  if(load){
+    view.film?.pause();
     document.body.dataset.catalog='false';
-    progress.hidden=false;el('progress-text').textContent='正在加载精细零件，首次进入时下载…';
-    detailLoad??=view.loadDetail().then(()=>{
-      detailReady=true;
-      if(state.kind==='tree'||state.lesson==='overview')view.setView(viewSpec(false),view.snapshot(),true);
-    }).finally(()=>{detailLoad=null;});
-    detailLoad.then(()=>{if(sequence===navigation)transition(next,options);}).catch(err=>{
+    progress.hidden=false;el('progress-text').textContent=next.kind==='film'?'载入行驶工况…':overview?'载入整车…':'载入零件…';
+    load.then(()=>{
+      if(sequence===navigation&&!view.suspended)transition(next,options);
+    }).catch(error=>{
       if(sequence!==navigation)return;
-      progress.classList.add('error');el('progress-text').textContent='精细模型读取失败。'+err.message;
+      console.error(error);
+      progress.classList.add('error');el('progress-text').textContent='暂时无法显示模型。';
       progress.append(button('重新加载',()=>transition(next,options),'retry'));
     });
     return;
   }
   progress.hidden=true;
-  if(push){treeHistory.push(snapshot());if(treeHistory.length>80)treeHistory.shift();}
+  if(push&&(view.scope||view.film)){treeHistory.push(snapshot());if(treeHistory.length>80)treeHistory.shift();}
   if(view.film){film.pause();view.film=null;view.controls.enabled=true;view.dirty=true;}
   state=next;mode=next.kind==='film'?(lessons.get(next.course).core?'core':'lesson'):isCore()?'core':next.kind==='lesson'?'lesson':'tree';lessonMenu=false;resetSearch();
-  render(resetDir,pose,immediate);
+  render(resetDir,pose,immediate||!view.scope);
+  routeChanged();
+  if(!el('film-return').hidden)el('film-return').focus({preventScroll:true});
   if(next.kind==='lesson'&&!advance&&matchMedia('(max-width:690px)').matches)el('narrative').scrollIntoView({block:'nearest'});
 }
 function home(){
@@ -130,7 +155,6 @@ function enter(id){
   }
   if(id===model.root&&state.kind!=='lesson'){transition({kind:'tree',id,fraction:1});return;}
   transition({kind:'tree',id,fraction:nodes.get(id).children.length?1:0});
-  if(fromFilm)el('film-return').focus();
 }
 function resume(){
   if(!resumePoint)return;const prev=resumePoint;resumePoint=null;
@@ -187,7 +211,7 @@ function row(id,text,action,{idx='',sub='',tail='',active=false,domain='',key=''
   const b=button('',action,'nav-row'+(active?' active':''));b.dataset.target=key||id;
   if(domain){const d=make('span','','sys-rule');d.style.backgroundColor=colors[domain];b.append(d);}
   if(idx)b.append(make('span',idx,'idx'));else if(!domain)b.append(make('span','','bullet'));
-  const main=make('span',text,'row-main');if(sub)main.append(make('small',sub));b.append(main);
+  const main=make('span',text,'row-main');if(sub){if(mode==='core'||mode==='lesson')b.title=sub;else main.append(make('small',sub));}b.append(main);
   if(tail)b.append(make('span',tail,'tail'));return b;
 }
 function addList(host,rows){const list=make('div','','nav-list');list.append(...rows);host.append(list);}
@@ -195,13 +219,14 @@ function showLessonMenu(kind){
   navigation++;pauseTour();el('progress').hidden=true;
   view.film?.pause();
   mode=kind;lessonMenu=true;resetSearch();navRender();
-  if(matchMedia('(max-width:690px)').matches)el('nav-title').scrollIntoView({block:'start'});
+  if(matchMedia('(max-width:960px)').matches){window.scrollTo(0,0);el('collapseList').focus({preventScroll:true});}
 }
 function navRender(){
   document.body.dataset.catalog=String(lessonMenu);
+  document.body.dataset.mode=mode;
   for(const tab of ['tree','lesson','core'])el('mode-'+tab).setAttribute('aria-pressed',mode===tab);
   const host=el('navigation');host.replaceChildren();
-  el('nav-title').textContent=mode==='core'?'智驾专题':mode==='lesson'?'讲解路线':'装配目录';
+  el('nav-title').textContent=mode==='core'?'智驾专题':mode==='lesson'?'整车工况':'装配目录';
   if(query){
     const s=normalize(query),a=model.nodes.filter(n=>normalize([n.label,n.id,n.english||'',n.pn||'',n.ref||''].join(' ')).includes(s));
     a.sort((a,b)=>(a.type==='part')-(b.type==='part')||a.label.length-b.label.length);
@@ -212,7 +237,7 @@ function navRender(){
   }
   if(mode==='lesson'||mode==='core'){
     const classroom=mode==='core';
-    el('nav-count').textContent=Object.keys(classroom?topics:routes).length+(classroom?' 个专题':' 条路线');
+    el('nav-count').textContent=Object.keys(classroom?topics:routes).length+(classroom?' 个专题':' 个工况');
     if(state.kind==='lesson'&&!lessonMenu&&classroom===isCore()){
       const l=lessons.get(state.lesson);
       host.append(button(classroom?'全部智驾专题':'全部讲解路线',()=>showLessonMenu(mode),'nav-back'));
@@ -220,6 +245,8 @@ function navRender(){
       addList(host,l.steps.map((s,i)=>row(s.id,s.label,()=>gotoStep(i),
         {idx:String(i+1).padStart(2,'0'),active:i===state.step,key:classroom?'core-step-'+i:'step-'+s.id})));
     }else if(classroom){
+      addList(host,[row(model.caseStudy.id,'弯道切入与跟车减速',()=>openFilm(),{
+        idx:'▶',active:state.course===model.caseStudy.id||inCase()})]);
       let number=0;
       for(const group of topicGroups){
         const section=make('section','','topic-group');
@@ -229,11 +256,12 @@ function navRender(){
           active:state.course===topic.id||state.lesson===topic.id})));
         host.append(section);
       }
-      const chips=make('a','车载芯片与控制器 ↗','chip-link');chips.href='chips.html';host.append(chips);
+      const board=make('a','车载电脑与芯片封装  →','chip-link');board.href='./#computer';board.dataset.route='';
+      const chips=make('a','控制器与芯片索引  ↗','chip-link');chips.href='chips.html';host.append(board,chips);
     }else{
-      host.append(make('p','选择整车工况，跟踪起步、转向、停车、加速与爬坡散热。','course-intro'));
+      host.append(make('p','动力、转向、制动与热管理','course-intro'));
       addList(host,Object.entries(routes).map(([id,[tail,sub]],i)=>row(id,lessons.get(id).title,()=>openFilm(id),
-        {idx:String(i+1).padStart(2,'0'),sub,tail,active:state.kind==='lesson'&&id===state.lesson})));
+        {idx:String(i+1).padStart(2,'0'),sub,active:id===(state.course||state.lesson)})));
     }
     return;
   }
@@ -270,12 +298,12 @@ function detail(){
   const courseDetails=el('core-detail');courseDetails.replaceChildren();courseDetails.hidden=!isCore();
   const record=nodes.get(currentId()),isCourse=state.kind==='lesson',base=record.id===model.root;
   const teaching=isCourse?currentStep():notes.notes[record.id]||notes.domains[record.id];
-  el('heading').textContent=isCourse?lessons.get(state.lesson).title:base?(model.projectTitle||document.title):record.label;
+  el('heading').textContent=isCourse?lessons.get(state.lesson).title:base?'Model 3 焕新版':record.label;
   el('view-mode').textContent=isCore()?'智驾课堂':isCourse?'讲解视图':base&&state.fraction<.02?'装配视图':record.type==='part'?'零件视图':state.fraction>.02?'爆炸视图':'装配视图';
-  el('subtitle').textContent=isCourse?lessons.get(state.lesson).summary:base?'博世五大功能域 · 焕新版 · Fremont · 北美左舵 · 长续航全轮驱动':record.english||nodes.get(record.parent)?.label||'';
+  el('subtitle').textContent=isCourse?lessons.get(state.lesson).summary:base?'2024 · 双电机全轮驱动 · 五大功能域':record.english||nodes.get(record.parent)?.label||'';
   el('detail-kind').textContent=isCourse?('步骤 '+String(state.step+1).padStart(2,'0')+' / '+lessons.get(state.lesson).steps.length):base?'整车':record.type==='part'?'零件':'总成';
   el('detail-title').textContent=isCourse?currentStep().label:base?'整车装配':record.label;
-  el('detail-copy').textContent=inCase()?currentStep().scene:((!isCourse&&record.electronics?record.description:null)||teaching?.role||(base?(state.fraction>.01?'点选功能域的标注或实体可查看下级装配。':'单击整车展开五个功能域，也可从左侧目录直接进入任一域。'):record.description||record.evidence||('本层包含 '+record.children.length+' 个直属装配与零件。')));
+  el('detail-copy').textContent=inCase()?currentStep().scene:((!isCourse&&record.electronics?record.description:null)||teaching?.role||(base?(state.fraction>.01?'点选功能域的标注或实体可查看下级装配。':'点击车身展开五大功能域，逐级查看总成、零件与接口。'):record.description||record.evidence||('本层包含 '+record.children.length+' 个直属装配与零件。')));
   const io=el('io');io.replaceChildren();
   for(const [label,v] of [['输入',teaching?.input],['输出',teaching?.output]])if(v){const div=make('div');div.append(make('dt',label),make('dd',v));io.append(div);}
   const ev=el('evidence');ev.replaceChildren();
@@ -344,12 +372,12 @@ function detail(){
     const variant=make('a','前轴线控转向模型 ↗');variant.href='sbw.html';
     variant.target='_blank';variant.rel='noopener';a.append(variant);
   }
-  if(base&&!state.fraction)a.append(button('开始系统讲解',()=>openFilm('overview')),button('行驶动画 · 弯道切入',()=>openFilm()));
+  if(base&&!state.fraction)a.append(button('开始系统讲解',()=>openFilm('overview')),button('弯道切入',()=>openFilm()));
   if(record.children.length&&(!base||state.fraction>.01)){
     const lab=make('label','展开间距','range'),slider=make('input');slider.type='range';slider.min='0';slider.max='100';
     slider.setAttribute('aria-label','展开间距');slider.value=String(Math.round(state.fraction*100));
     slider.addEventListener('input',()=>{state.fraction=Number(slider.value)/100;view.setView(viewSpec(false),null,true);});
-    slider.addEventListener('change',()=>{detail();el('view-mode').textContent=state.fraction>.01?'爆炸视图':'装配视图';});
+    slider.addEventListener('change',()=>{detail();routeChanged();el('view-mode').textContent=state.fraction>.01?'爆炸视图':'装配视图';});
     lab.append(slider);a.append(lab);
   }
 }
@@ -374,7 +402,8 @@ function render(resetDir=false,pose=null,immediate=false){
   backToFilm.hidden=state.kind!=='tree'||resumePoint?.state.kind!=='film';
   if(!backToFilm.hidden){
     const action=resumePoint.wasPlaying?'继续讲解':'返回暂停处';
-    backToFilm.textContent=action+' · '+lessons.get(resumePoint.state.course).title+' '+resumePoint.state.time.toFixed(1)+' s';
+    const title=resumePoint.state.course===model.caseStudy.id?'弯道切入':lessons.get(resumePoint.state.course).title;
+    backToFilm.textContent='‹  '+action+' · '+title+'  '+resumePoint.state.time.toFixed(1)+' s';
   }
   const classroom=isCore();
   const drive=state.kind==='film';
@@ -395,18 +424,22 @@ function render(resetDir=false,pose=null,immediate=false){
     el('crumbs').replaceChildren(button(mode==='core'?'智驾课堂':'系统演示',()=>showLessonMenu(mode)));
     el('heading').textContent=state.course===model.caseStudy.id?'弯道切入与跟车减速':lessons.get(state.course).title;
     const topic=topics[state.course],advance=el('film-next');
-    advance.hidden=!topic;
+    advance.hidden=!topic&&state.course!==model.caseStudy.id;
+    if(state.course===model.caseStudy.id){
+      advance.textContent='下一节 · 摄像头观测';
+      advance.onclick=()=>openFilm('vision');
+    }
     if(topic){
       const order=Object.keys(topics),next=topics[order[order.indexOf(topic.id)+1]];
       advance.textContent=next?'下一专题 · '+next.title:'返回专题目录';
       advance.onclick=()=>next?openFilm(next.id):showLessonMenu('core');
     }
-    el('view-mode').textContent='连续行驶';
+    el('view-mode').textContent=state.course===model.caseStudy.id?'综合工况':topic?'专题 '+String(Object.keys(topics).indexOf(state.course)+1).padStart(2,'0'):'系统演示';
     el('view-tip').textContent='青色为观测，黄色为转向请求，红色为制动请求';
     navRender();view.resize();view.controls.enabled=false;
-    film??=new CutinFilm(view,enter);
+    film??=new CutinFilm(view,enter,filmSource);
     film.open(state.time||0,!state.paused&&!document.hidden&&!matchMedia('(prefers-reduced-motion:reduce)').matches,state.course);
-    if(matchMedia('(max-width:690px)').matches)el('heading').scrollIntoView({block:'nearest'});
+    if(matchMedia('(max-width:960px)').matches)window.scrollTo(0,0);
     return;
   }
   breadcrumb();navRender();detail();syncLegend();
@@ -418,8 +451,9 @@ function render(resetDir=false,pose=null,immediate=false){
   el('view-tip').textContent=viewHint();
   el('announce').textContent=el('detail-title').textContent;
 }
-async function boot(){
-  try{
+async function boot(initial){
+    const filmFirst=(initial.get('case')==='cutin'&&!initial.has('stage'))||(initial.has('lesson')&&!initial.has('step'));
+    const bytes=filmFirst?drivingBytes().catch(()=>null):null;
     const read=async name=>{const r=await fetch('assets/'+name,{cache:'no-cache'});if(!r.ok)throw new Error('读取文件失败 '+name);return r.json();};
     [model,notes,core]=await Promise.all([assetBytes('assets/assembly.json').then(b=>JSON.parse(new TextDecoder().decode(b))),read('lessons.json'),read('adas.json')]);nodes=new Map(model.nodes.map(n=>[n.id,n]));
     el('classroom-scope').textContent=core.scope;
@@ -440,10 +474,24 @@ async function boot(){
       if(playing)view.tourSignal(currentStep().id,lessons.get(state.lesson).steps[state.step-1]?.id,overlays.motionPaths);
       view.dirty=true;
     });
-    el('progress-text').textContent='正在载入五域总览…';
-    await view.loadOverview();
-    ready=true;render(true,null,true);el('progress').hidden=true;
-    const initial=new URLSearchParams(location.search),lesson=initial.get('lesson');
+    if(bytes){
+      filmLoad=bytes.then(data=>data?view.readAssembly(data):null).then(source=>{filmSource=source;}).finally(()=>{filmLoad=null;});
+      filmLoad.catch(()=>{}); // transition supplies the visible retry for a failed load.
+    }
+    ready=true;
+}
+export function suspend(){
+    routeTicket++;navigation++;pauseTour();
+    if(view){view.suspended=true;view.film?.pause();}
+}
+export async function navigate(initial){
+    const token=++routeTicket;
+    if(!ready)await (initializing??=boot(initial));
+    if(token!==routeTicket||document.documentElement.dataset.screen!=='model')return;
+    view.suspended=false;view.resize();view.dirty=true;
+    treeHistory=[];resumePoint=caseBookmark=null;lessonMenu=false;
+    document.body.dataset.catalog='false';
+    const lesson=initial.get('lesson');
     // Existing bookmarks now open the matching assembly in the disassembly tree.
     const formerViews=new Map([['subframe','carrierharness'],['computer','computer'],['driver-camera','forward'],
       ['driver-steering','rackassy'],['driver-brake','brFL']]);
@@ -452,40 +500,34 @@ async function boot(){
     else if(lesson&&lessons.has(lesson))startLesson(lesson,Math.max(0,Math.min(lessons.get(lesson).steps.length-1,parseInt(initial.get('step'),10)-1||0)));
     else if(initial.get('case')==='cutin'&&!initial.has('stage'))openFilm();
     else if(initial.get('case')==='cutin')startLesson(model.caseStudy.id,Math.max(0,Math.min(model.caseStudy.steps.length-1,parseInt(initial.get('stage'),10)-1||0)));
-    else if(initial.get('view')==='classroom')showLessonMenu('core');
+    else if(initial.get('view')==='classroom')openFilm();
     else if(initial.get('view')==='adas')openFilm(core.lessons[0].id);
     else if(node&&nodes.has(node)){
-      if(initial.get('assembled')==='1')transition({kind:'tree',id:node,fraction:0},{resetDir:true});
-      else enter(node);
-    }
-    if(initial.get('qa')==='1')Object.defineProperty(window,'highlandQA',{value:{view,nodes,overlays,core,getState:()=>({...state}),enter,pick,home,back,resume,startLesson,shiftStep}});
-  }catch(err){
-    console.error(err);el('progress').classList.add('error');
-    el('progress-text').textContent='三维视图未能加载。请刷新页面，并检查网络连接和浏览器的 WebGL 设置。 '+err.message;
-  }
+      const fraction=initial.get('assembled')==='1'||!nodes.get(node).children.length?0:1;
+      transition({kind:'tree',id:node,fraction},{push:false,resetDir:true});
+    }else home();
+    if(initial.get('qa')==='1'&&!window.highlandQA)Object.defineProperty(window,'highlandQA',{value:{view,nodes,overlays,core,getState:()=>({...state}),enter,pick,home,back,resume,startLesson,shiftStep}});
 }
 el('home').onclick=home;
 el('film-play').onclick=()=>film?.toggle();
 el('sbw-alt').onclick=()=>film?.pause();
 el('film-return').onclick=resume;
-el('film-seek').oninput=e=>{const time=Number(e.target.value);film.pause();film.seek(time);};
+el('film-seek').oninput=e=>{if(!film)return;const time=Number(e.target.value);film.pause();film.seek(time);};
 el('film-study').onclick=()=>startLesson(state.course);
 el('tour-play').onclick=toggleTour;
 el('tour-prev').onclick=()=>shiftStep(-1);el('tour-next').onclick=()=>shiftStep(1);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){view?.film?.pause();if(playing){pauseTour();narrative();}}});
-el('mode-tree').onclick=()=>{if(!ready)return;if(state.kind==='film')home();else if(state.kind==='lesson')enter(currentId());else{navigation++;el('progress').hidden=true;mode='tree';lessonMenu=false;resetSearch();navRender();}};
-el('mode-lesson').onclick=()=>{if(ready)showLessonMenu('lesson');};
-el('mode-core').onclick=()=>{if(ready)showLessonMenu('core');};
 el('core-prev').onclick=()=>shiftStep(-1);el('core-next').onclick=()=>shiftStep(1);
 el('search').oninput=e=>{if(ready){query=e.target.value.trim();navRender();}};
 el('search').onkeydown=e=>{if(e.key==='Enter'&&query)el('navigation').querySelector('.nav-row')?.click();};
-el('sources').onclick=()=>el('about').showModal();el('close-about').onclick=()=>el('about').close();
 el('fit').onclick=()=>view?.fit();
 el('tags').onclick=()=>{labelsOn=!labelsOn;el('tags').setAttribute('aria-pressed',labelsOn);if(view){view.labelsOn=labelsOn;el('labels').hidden=!labelsOn;syncLegend();view.dirty=true;}};
 el('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{el('announce').textContent='当前浏览器未提供全屏';}};
 document.addEventListener('keydown',e=>{
-  if(!ready||e.target.matches('input,textarea,select')||el('about').open||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(!ready||view.suspended||e.target.matches('input,textarea,select')||el('about').open||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==='Escape'&&lessonMenu){el('collapseList').click();return;}
   if(e.key==='Escape'){if(resumePoint)resume();else back();e.preventDefault();}
   if(state.kind==='lesson'&&['ArrowRight','ArrowLeft'].includes(e.key)){shiftStep(e.key==='ArrowRight'?1:-1);e.preventDefault();}
 });
-boot();
+el('courseList').onclick=()=>showLessonMenu(mode);
+el('collapseList').onclick=()=>{lessonMenu=false;navRender();view.resize();el('courseList').focus({preventScroll:true});};

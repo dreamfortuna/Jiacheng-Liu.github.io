@@ -3,27 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>车载芯片与控制器 · 基于 2024 Model 3 公开资料的系统工程教学模型</title>
+<title>车载芯片与控制器 · AI 系统工程</title>
 <link rel="stylesheet" href="chips.css">
-</head>
-<body>
-<header>
-<a href="./?view=classroom">← 返回智驾课堂</a>
-<a href="atlas.html">原厂图册 ↗</a>
+<meta name="theme-color" content="#0b1016"><link rel="icon" type="image/svg+xml" href="emblem.svg">
+<link rel="stylesheet" href="navigation.css"><link rel="stylesheet" href="reference.css"></head>
+<body class="chips-page">
+<header class="crown">
+  <a class="wordmark" href="./" aria-label="AI 系统工程首页">
+    <svg viewBox="0 0 42 32" aria-hidden="true"><path d="M0 21 26 14 26 21 0 28ZM8 10 34 3 34 10 8 17ZM16 25 42 18 42 25 16 32Z"/></svg>
+    AI 系统工程<span>应用层</span>
+  </a>
+  <nav class="tabs" aria-label="主导航">
+    <a id="mode-start" href="./">首页</a>
+    <a id="mode-tree" href="./?view=tree">自由拆解</a>
+    <a id="mode-lesson" href="./?lesson=overview">系统演示</a>
+    <a id="mode-core" aria-current="page" href="./?case=cutin">智驾课堂</a>
+    <a id="mode-atlas" href="atlas.html">原厂图册</a>
+  </nav>
+  <div class="navTools"><a class="returnPage" href="./#computer">双板对照　↗</a></div>
 </header>
 <main>
 <div class="intro">
 <p class="model">应用层 · 2024 MODEL 3 / HW4</p>
 <h1>车载芯片与控制器</h1>
-<p>从车载电脑、转向 ECU 和电池采样板进入三维模型。点「展开本层」查看芯片封装、引脚和内部剖面。</p>
+<p>从车载电脑、转向控制器到电池采样板，查看芯片封装、连接器和引脚。</p>
 </div>
 <div class="topics">
 <article id="topic-0" class="topic">
 <h2>驾驶辅助计算板</h2>
 <a class="figure" href="./?node=apboard&amp;assembled=1">
-<img width="840" height="450" src="assets/chip-ape.webp" alt="HW4 驾驶辅助板三维正视图，可见两颗处理器及两侧的存储封装">
+<img width="1920" height="1080" src="media/ape.webp" srcset="media/ape-sm.webp 960w, media/ape.webp 1920w" sizes="(max-width:760px) 100vw, 540px" alt="HW4 驾驶辅助计算板器件面，可见两颗处理器及两侧的存储封装">
 </a>
-<p>在原厂板照上辨认两颗 APE 处理器和四个 UFS 标注位。GDDR 用于计算时读写数据，UFS 用于断电后仍需保留的数据。选择任一处理器可以拆出基板、裸片、顶盖、热界面层和一小块示例焊球。</p>
+<p>两颗 APE 处理器执行驾驶辅助计算。GDDR 提供运行时读写，UFS 在断电后保留数据。拆开处理器可查看顶盖、热界面层、裸片、基板和焊球。</p>
 <nav class="targets" aria-label="驾驶辅助计算板模型入口">
 <a href="./?node=apboard&amp;assembled=1">查看整块 APE 板 <span aria-hidden="true">↗</span>
 </a>
@@ -47,7 +58,7 @@
 </li>
 <li>
 <a href="https://www.techinsights.com/products/ddt-2307-807" target="_blank" rel="noopener">TechInsights · HW4 编号 1960600 拆解</a>
-<p>公开摘要报告该样件使用 GDDR6。此样件与演示车辆的板号对应关系待核实。</p>
+<p>公开摘要中的样件采用 GDDR6，无法据此确定本车的装配规格。</p>
 </li>
 <li>
 <a href="https://www.kioxia.com/content/dam/kioxia/shared/business/memory/automotive/asset/productbrief/KIOXIA_Automotive_Solutions_Product_Brief.pdf" target="_blank" rel="noopener">铠侠 · 车载 UFS 与 e-MMC</a>
@@ -58,7 +69,10 @@
 </article>
 <article id="topic-1" class="topic">
 <h2>座舱信息娱乐板</h2>
-<p>Tesla 在这套车载电脑资料中用 MCU 指媒体控制单元（Media Control Unit）。在信息娱乐板正视图中，ICE 处理器下方是 eMMC；两者分别承担运算与持久存储。芯片品牌、容量和内部尺寸按未公开处理。</p>
+<a class="figure" href="./?node=mcu&amp;assembled=1">
+<img width="1920" height="1080" src="media/ice.webp" srcset="media/ice-sm.webp 960w, media/ice.webp 1920w" sizes="(max-width:760px) 100vw, 540px" alt="信息娱乐板器件面，中央为 ICE 处理器和周边存储器">
+</a>
+<p>在 Tesla 车载电脑资料中，MCU 表示媒体控制单元（Media Control Unit）。ICE 处理器负责座舱运算，下方的 eMMC 用于持久存储。</p>
 <nav class="targets" aria-label="座舱信息娱乐板模型入口">
 <a href="./?node=mcu&amp;assembled=1">对照信息娱乐板 <span aria-hidden="true">↗</span>
 </a>

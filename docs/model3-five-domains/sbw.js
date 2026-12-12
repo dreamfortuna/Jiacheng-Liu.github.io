@@ -23,7 +23,7 @@ async function start(){
   const camera=new T.OrthographicCamera(-2,2,1,-1,.01,30);
   const orbit=new OrbitControls(camera,canvas);
   orbit.minZoom=.35;orbit.maxZoom=10;
-  const grid=new T.GridHelper(5,40,0xaac1c6,0xc0cfd2);
+  const grid=new T.GridHelper(5,40,0x447189,0x395268);
   grid.material.transparent=true;grid.material.opacity=.46;grid.position.y=-.006;scene.add(grid);
   function resetView(){
     orbit.target.set(0,.38,.05);camera.position.set(-1.25,1.95,2.45);
@@ -53,14 +53,31 @@ async function start(){
   const origin=Math.min(...clip.tracks.map(track=>track.times[0]));
   const action=mixer.clipAction(clip);
   action.play();action.setLoop(T.LoopOnce,1);action.clampWhenFinished=true;
+  // Keep the current steering angle while adding Blender's separation offsets.
+  const offsets=[];
+  for(const track of clip.tracks){
+    const binding=T.PropertyBinding.parseTrackName(track.name);
+    if(binding.propertyName!=='position')continue;
+    const sample=track.createInterpolant();
+    const rest=new T.Vector3().fromArray(sample.evaluate(origin+stop));
+    const delta=new T.Vector3().fromArray(sample.evaluate(origin+end)).sub(rest);
+    if(delta.lengthSq()<1e-10)continue;
+    const node=T.PropertyBinding.findNode(gltf.scene,binding.nodeName);
+    if(node)offsets.push({node,delta,base:node.position.clone()});
+  }
   const fields=document.querySelectorAll('#meters dd');
   const units=['°',' mm',' mm','°','°',' N·m'];
   let t=0,playing=false,exploded=false,unfold=0,last=0,raf=0,selectedMesh=null;
   function paint(){
-    const sampleTime=unfold>0?stop:t;
+    const sampleTime=t;
+    for(const {node,base} of offsets)node.position.copy(base);
     // Re-enable the action after sampling its final key so scrubbing also works in reverse.
     action.paused=false;action.enabled=true;
-    mixer.setTime(origin+(unfold>0?stop+unfold*(end-stop):t));
+    mixer.setTime(origin+t);
+    const fraction=unfold*unfold*(3-2*unfold);
+    for(const {node,delta,base} of offsets){
+      base.copy(node.position);node.position.addScaledVector(delta,fraction);
+    }
     const pos=Math.min(samples.length-1,sampleTime*fps),i=Math.floor(pos),j=Math.min(i+1,samples.length-1);
     fields.forEach((field,k)=>{
       const value=T.MathUtils.lerp(samples[i][k],samples[j][k],pos-i);

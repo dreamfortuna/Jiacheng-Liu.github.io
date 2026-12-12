@@ -50,14 +50,16 @@ function trace(scene,tint,dashed=false){
 }
 
 export class CutinFilm {
-  constructor(view,inspectPart){
+  constructor(view,inspectPart,source=view){
     this.view=view;this.t=0;this.scene=new T.Scene();
     this.scene.environment=view.scene.environment;
+    this.scene.background=new T.Color(0x101e2d);
+    this.scene.fog=new T.FogExp2(0x0c1725,.010);
     this.scene.add(new T.HemisphereLight(0xffffff,0x899ba6,2.1));
     const sun=new T.DirectionalLight(0xfff5e5,2.6);sun.position.set(-8,14,7);this.scene.add(sun);
     this.camera=new T.OrthographicCamera(-15,15,10,-10,.1,250);
     this.frontView=new T.PerspectiveCamera(42,16/9,.1,180);
-    const builder=new AdasOverlays(view);builder.memo=new Map();builder.group=new T.Group();
+    const builder=new AdasOverlays(source);builder.memo=new Map();builder.group=new T.Group();
     builder.exterior(true,true);
     this.ego=new T.Group();this.scene.add(this.ego);
     const {origin}=builder.axes();
@@ -75,10 +77,20 @@ export class CutinFilm {
       }
       this.wheels.push({pivot,spin,front:key.startsWith('wheelF')});
     }
-    builder.group=new T.Group();
-    builder.trafficCar('邻车',{at:()=>V(),x:V(1,0,0),l:V(0,0,-1)},0,0);
-    this.neighbor=builder.group.children.find(o=>o.userData.layerKind==='traffic-actor');
-    this.neighbor.matrixAutoUpdate=true;this.neighbor.scale.setScalar(1.67);this.scene.add(this.neighbor);
+    // Use the actual exterior for both vehicles. Clone only the paint finish.
+    this.neighbor=this.ego.clone(true);
+    const amber=new Map();
+    this.neighbor.traverse(m=>{
+      if(!m.isMesh||!m.material.name.trim().endsWith('paint'))return;
+      let finish=amber.get(m.material);
+      if(!finish){finish=m.material.clone();finish.color.setHex(0xff8512);finish.metalness=.33;amber.set(m.material,finish);}
+      m.material=finish;
+    });
+    this.scene.add(this.neighbor);
+    for(const car of [this.ego,this.neighbor]){
+      const contact=view.shadow.clone();contact.position.y=.023;contact.scale.set(1.3,1.15,1);
+      car.add(contact);
+    }
     const local=id=>builder.at(id).sub(V(origin.x,floor,origin.z));
     const lens=local('forward0'),board=local('apboard'),rack=local('epas'),brake=local('hcu');
     const verts=[];
@@ -92,7 +104,7 @@ export class CutinFilm {
     this.history=trace(this.scene,0xb39bff);
     this.estimate=new T.Mesh(new T.TorusGeometry(.9,.065,8,36),color(0xbc93ff));
     this.estimate.rotation.x=Math.PI/2;this.scene.add(this.estimate);
-    this.leadLamp=lamp(this.neighbor,V(-1.15,.62,0),0xff3828,.12);
+    this.leadLamp=lamp(this.neighbor,V(-2.24,.74,0),0xff3828,.12);
     this.sensor=lamp(this.ego,lens,0x4ae6ff);
     const fan=new T.BufferGeometry().setFromPoints([V(),V(20,-lens.y+.07,-8.8),V(20,-lens.y+.07,8.8)]);
     this.cone=new T.Mesh(fan,color(0x1ed6ff,.18));this.cone.position.copy(lens);this.ego.add(this.cone);
@@ -104,7 +116,7 @@ export class CutinFilm {
     this.brakeLine=signal(this.ego,[board,brake.clone().add(V(0,.22,0)),brake],0xfd7666);
     this.tailLights=[-.63,.63].map(z=>lamp(this.ego,V(-2.23,.83,z),0xff3329,.14));
     this.wheelRadius=wheelRadius;
-    this.cutaway=new VehicleCutaway(view,builder,inspectPart);
+    this.cutaway=new VehicleCutaway(source,builder,inspectPart);
   }
   open(t=0,autoplay=true,key='cutin-case'){
     this.key=key;this.cutaway.configure(key);
@@ -125,7 +137,7 @@ export class CutinFilm {
     if(key!=='cutin-case')for(let i=0;i<4;i++){
       const block=document.createElement('div');block.append(document.createElement('span'),document.createElement('strong'));el('film-topic-meters').append(block);
     }
-    ['前视采样','目标跟踪','智驾计算','底盘请求'].forEach((s,i)=>el('film-chain').children[i].textContent=s);
+    ['前视采样','目标跟踪','智驾计算','底盘响应'].forEach((s,i)=>el('film-chain').children[i].textContent=s);
     this.t=t;this.running=autoplay&&t<duration;this.last=null;this.lastText=-1;this.lastWidth=0;
     this.view.film=this;this.draw();
   }
@@ -139,6 +151,28 @@ export class CutinFilm {
     el('film-play').textContent=this.running?'暂停':this.t>=duration?'重播':'播放';
     el('film-play').setAttribute('aria-pressed',String(this.running));
     el('film-time').textContent=this.t.toFixed(1)+' / '+duration+' s';el('film-seek').value=this.t;
+    el('film-seek').style.setProperty('--now',100*this.t/duration+'%');
+    el('film-play').setAttribute('aria-label',el('film-play').textContent);
+    el('film-play').title=el('film-play').textContent;
+    if(this.key==='cutin-case')this.updatePlots();
+  }
+  updatePlots(){
+    if(!this.traces){
+      const ns='http://www.w3.org/2000/svg',samples=Array.from({length:121},(_,i)=>sample(i/10));
+      this.traces=['speed','gap','steer','accel'].map((field,i)=>{
+        const values=samples.map(f=>f[field]),lo=Math.min(...values),hi=Math.max(...values);
+        const chart=document.createElementNS(ns,'svg');chart.setAttribute('viewBox','-3 -3 126 34');
+        chart.setAttribute('aria-hidden','true');chart.setAttribute('class','wave');
+        const path=document.createElementNS(ns,'path'),dot=document.createElementNS(ns,'circle');
+        const y=x=>27-26*(x-lo)/(hi-lo||1);
+        path.setAttribute('d',values.map((v,i)=>(i?'L':'M')+i+' '+y(v).toFixed(2)).join(''));
+        path.setAttribute('pathLength',120);dot.setAttribute('r',2.8);
+        const track=path.cloneNode();track.setAttribute('opacity','.2');chart.append(track,path,dot);
+        el('film-case-meters').children[i].append(chart);
+        return t=>{path.setAttribute('stroke-dasharray',t*10+' 125');dot.setAttribute('cx',t*10);dot.setAttribute('cy',y(this.frame[field]));};
+      });
+    }
+    this.traces.forEach(fn=>fn(this.t));
   }
   lessonReadout(a){
     const data=lessonReadout(this.key,a);
@@ -173,7 +207,7 @@ export class CutinFilm {
     this.target.position.set(a.occluded?a.trackX:a.nx,.91,a.nz);this.target.rotation.y=a.nyaw;
     this.target.visible=this.neighbor.visible&&(a.observed||a.occluded);
     this.target.scale.x=a.occluded?1+2*a.uncertainty/4.7:1;
-    this.target.material.color.setHex(a.occluded?0xc69cff:this.key==='vision'&&!a.front?0xb294ff:0x19e1e4);
+    this.target.material.toneMapped=false;this.target.material.color.setHex(a.occluded?0xc69cff:this.key==='vision'&&!a.front?0xb294ff:0x19e1e4);
     this.cone.visible=this.allowed.has('image')&&(this.key==='cutin-case'?t>.7:true);this.sensor.visible=this.cone.visible;
     this.sideCone.visible=this.key==='vision'&&a.side;
     const candidates=this.key==='prediction'&&a.observed&&a.nz<3.5;
@@ -204,7 +238,7 @@ export class CutinFilm {
     this.camera.updateMatrixWorld();
     const right=V(1,0,0).applyQuaternion(this.camera.quaternion),up=V(0,1,0).applyQuaternion(this.camera.quaternion);
     const diff=follow.clone().sub(this.ego.position);
-    const half=Math.max(5.3,(Math.abs(diff.dot(right))*.53+3.4)/aspect,Math.abs(diff.dot(up))*.53+3.2);
+    const half=Math.max(5.3,(Math.abs(diff.dot(right))*.53+3.5)/aspect,Math.abs(diff.dot(up))*.53+3.65);
     Object.assign(this.camera,{left:-half*aspect,right:half*aspect,top:half,bottom:-half});this.camera.updateProjectionMatrix();
     const renderer=this.view.renderer;
     renderer.setScissorTest(true);renderer.setViewport(0,ch-h,w,h);renderer.setScissor(0,ch-h,w,h);
@@ -212,7 +246,7 @@ export class CutinFilm {
     const inset=el('film-inset'),iw=inset.clientWidth,ih=inset.clientHeight;
     if(!inset.hidden&&iw&&ih){
       const sideView=this.key==='vision'&&!a.front,eye=sideView?this.sideCone:this.sensor;
-      inset.firstElementChild.textContent=sideView?'左侧摄像头 · 示意':'前视摄像头 · 示意';
+      inset.firstElementChild.textContent=iw<115?(sideView?'左侧':'前视'):(sideView?'左侧摄像头 · 示意':'前视摄像头 · 示意');
       this.frontView.position.copy(this.ego.localToWorld(eye.position.clone()));
       const axis=sideView?V(Math.cos(1.66),-.06,-Math.sin(1.66)).applyAxisAngle(V(0,1,0),a.yaw):V(c,-.075,-s);
       this.frontView.lookAt(this.frontView.position.clone().add(axis));
@@ -221,7 +255,7 @@ export class CutinFilm {
       this.frontView.updateProjectionMatrix();
       const ix=inset.offsetLeft+inset.clientLeft,iy=ch-inset.offsetTop-inset.clientTop-ih;
       renderer.setScissorTest(true);renderer.setViewport(ix,iy,iw,ih);renderer.setScissor(ix,iy,iw,ih);
-      this.ego.visible=false;renderer.setClearColor(0xc5dce9,1);
+      this.ego.visible=false;renderer.setClearColor(0x0e2034,1);
       renderer.render(this.scene,this.frontView);
       this.ego.visible=true;renderer.setClearColor(0,0);
     }
@@ -229,7 +263,7 @@ export class CutinFilm {
     const anchor=a.computing?this.chip:this.sensor;
     const pin=anchor.getWorldPosition(V()).project(this.camera),label=el('film-callout');
     label.style.left=Math.max(75,Math.min(w-75,(1+pin.x)*w/2))+'px';
-    label.style.top=Math.max(38,(1-pin.y)*h/2-15)+'px';
+    label.style.top=Math.max(42,(1-pin.y)*h/2-Math.min(67,h/half*.76+6))+'px';
     if(Math.floor(t*10)!==this.lastText||!this.running||this.last===null){
       label.textContent=!a.observed?'Model 3 · 本车':!a.computing?'摄像头 · 跟踪邻车':!a.requested?'智驾计算 · 评估切入':a.brakeRequest<-.08?'请求左转与减速':'请求保持弯道';
       el('film-rate').textContent=t>=slowStart&&t<slowEnd?'观测与控制慢放 0.18×':'播放速度 0.55×';
@@ -242,12 +276,12 @@ export class CutinFilm {
       el('film-accel').textContent=a.accel.toFixed(1);
       const lamps=[this.cone.visible,a.observed,a.computing,a.requested];
       document.querySelectorAll('#film-chain li').forEach((node,i)=>node.classList.toggle('on',lamps[i]));
-      el('film-caption').textContent=t<1.4?'两车接近左弯，橙车在左侧相邻车道。':!a.observed?'橙车开始向本车道移动，留意前视画面中的横向位移。':!a.computing?'前视图像沿青色路径进入 HW4 计算板。':!a.requested?'智驾计算板已收到图像，正在评估邻车切入后的间距。':!a.brakeReceived?'计算板发出两路请求。黄色通往转向器，红色通往制动液压控制单元。':!a.hydraulic?'转向器已接收请求。液压控制单元正在向左前制动钳传递压力。':a.left>.05?'前轮向左转，制动钳夹紧制动盘，轮速观测反馈给底盘控制器。':'橙车已进入本车道。本车以较低速度沿弯道行驶，制动释放，纵向间距逐渐恢复。';
+      el('film-caption').textContent=t<1.4?'红色本车驶入左弯，橙色邻车位于左前方。':!a.observed?'橙车向右偏移，前视摄像头捕捉到横向运动。':!a.computing?'前视图像沿青色路径进入 HW4 计算板。':!a.requested?'智驾计算板已收到图像，正在评估邻车切入后的间距。':!a.brakeReceived?'HW4 同时请求转向和减速，黄色通往转向器，红色通往制动液压单元。':!a.hydraulic?'转向器收到请求，制动液压单元向左前制动钳传递压力。':a.left>.05?'前轮向左转，制动钳夹紧制动盘，轮速观测反馈给底盘控制器。':'橙车完成切入。本车释放制动，沿弯道跟车，车距逐渐恢复。';
       if(this.key!=='cutin-case')this.lessonReadout(a);
       else{
-        el('branch-vision').textContent=a.computing?'图像已到达计算板':a.observed?'图像传输中':'等待切入观测';
-        el('branch-steer').textContent=a.epsReceived?'已接收 · 前轮 '+radToDeg(a.steer).toFixed(1)+'°':a.requested?'转向请求传输中':'等待请求';
-        el('branch-brake').textContent=a.hydraulic?(a.accel<-.06?'制动响应 '+a.accel.toFixed(1)+' m/s²':'已释放'):a.brakeReceived?'液压传递中':a.requested?'制动请求传输中':'等待请求';
+        el('branch-vision').textContent=a.computing?'已接收图像':a.observed?'图像传输中':'监测邻车';
+        el('branch-steer').textContent=a.epsReceived?'前轮 '+radToDeg(a.steer).toFixed(1)+'°':a.requested?'传递转角请求':'等待转向请求';
+        el('branch-brake').textContent=a.hydraulic?(a.accel<-.06?'制动中':'已释放'):a.brakeReceived?'液压传递中':a.requested?'传递制动请求':'等待制动请求';
       }
       if(this.key==='drive'){
         el('drive-current').value=a.amp;

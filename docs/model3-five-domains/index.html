@@ -1,22 +1,193 @@
 <!doctype html>
 <html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#101f32"><title>基于 2024 Model 3 公开资料的系统工程教学模型</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1016">
+<title>AI 系统工程 · Model 3 焕新版</title>
+<meta name="description" content="以 2024 Model 3 焕新版为例，拆解五大功能域，在行驶工况中追踪感知、计算、转向与制动。">
+<meta property="og:title" content="AI 系统工程 · Model 3 焕新版">
+<meta property="og:description" content="弯道切入、跟车减速与电驱加速。同步观察道路动作、车内信号与执行器响应。">
+<meta property="og:image" content="https://dreamfortuna.github.io/Jiacheng-Liu.github.io/model3-five-domains/media/hero.webp">
+<link rel="icon" href="emblem.svg" type="image/svg+xml">
+<script>
+  const entryParams=new URLSearchParams(location.search);
+  document.documentElement.dataset.screen=['case','lesson','view','node','qa'].some(k=>entryParams.has(k))?'model':'home';
+</script>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="adas-classroom.css"><link rel="stylesheet" href="adas-lab.css">
-<link rel="stylesheet" href="console.css">
-<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+<link rel="stylesheet" href="console.css"><link rel="stylesheet" href="navigation.css"><link rel="stylesheet" href="landing.css">
+<link rel="stylesheet" href="cockpit.css">
+<script type="importmap">{"imports":{
+  "three":"./vendor/three/three.module.js",
+  "three/addons/":"./vendor/three/addons/",
+  "./app.js":"./app.js?v=studio1",
+  "./viewer.js":"./viewer.js?v=studio1",
+  "./packed.js":"./packed.js?v=studio1",
+  "./cutin-film.js":"./cutin-film.js?v=studio1",
+  "./course-road.js":"./course-road.js?v=studio1",
+  "./vehicle-cutaway.js":"./vehicle-cutaway.js?v=studio1",
+  "./film-lessons.js":"./film-lessons.js?v=studio1"
+}}</script>
+<script>
+  if (document.documentElement.dataset.screen==='model') {
+    const preload=(path,type)=>{
+      const link=document.createElement('link');
+      link.href=path;link.rel=type?'preload':'modulepreload';
+      if(type){link.as=type;link.crossOrigin='anonymous';}
+      document.head.append(link);
+    };
+    preload('./vendor/three/three.core.js');
+    preload('./vendor/three/three.module.js');
+    preload('./app.js?v=studio1');
+    if(typeof DecompressionStream==='function'){
+      preload('./assets/assembly.json.gzbin','fetch');
+      if(!entryParams.has('step')&&!entryParams.has('stage')&&(entryParams.has('lesson')||entryParams.get('case')==='cutin')){
+        preload('./assets/driving.glb.gzbin?v=1','fetch');
+      }
+    }
+  }
+</script>
 </head><body data-node="HIGHLAND">
-<header class="mast"><div class="brand"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><span>AI系统工程 · 应用层</span></div>
-<nav class="modes" aria-label="工作模式"><button id="mode-tree" aria-pressed="true">自由拆解</button><button id="mode-lesson" aria-pressed="false">系统演示</button><button id="mode-core" aria-pressed="false">智驾课堂</button><a class="atlas-tab" href="atlas.html">原厂图册</a></nav>
-<button class="home" id="home" title="回到初始整车视角"><span aria-hidden="true">⟲</span> 整车复位</button></header>
-<main class="workbench">
-<aside class="navigator"><div class="nav-heading"><h2 id="nav-title">装配目录</h2><span id="nav-count"></span></div>
+<header class="crown">
+  <a class="wordmark" href="./" data-route aria-label="AI 系统工程首页">
+    <svg viewBox="0 0 42 32" aria-hidden="true"><path d="M0 21 26 14 26 21 0 28ZM8 10 34 3 34 10 8 17ZM16 25 42 18 42 25 16 32Z"/></svg>
+    AI 系统工程<span>应用层</span>
+  </a>
+  <nav class="tabs" aria-label="主导航">
+    <a id="mode-start" href="./" data-route>首页</a>
+    <a id="mode-tree" href="./?view=tree" data-route>自由拆解</a>
+    <a id="mode-lesson" href="./?lesson=overview" data-route>系统演示</a>
+    <a id="mode-core" href="./?case=cutin" data-route>智驾课堂</a>
+    <a id="mode-atlas" href="atlas.html">原厂图册</a>
+  </nav>
+  <div class="navTools">
+    <button id="home" title="整车复位" aria-label="整车复位"><svg viewBox="0 0 24 24"><path d="M3.5 10a8.7 8.7 0 1 1 1.8 7M3.5 4v6h6"/></svg><span>整车复位</span></button>
+    <button id="info" aria-label="模型与资料" title="模型与资料"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg></button>
+    <button id="expand" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/></svg></button>
+  </div>
+</header>
+<main id="landing" aria-label="Model 3 系统工程">
+  <section class="showcase" aria-roledescription="轮播图" aria-label="整车与系统特写">
+    <div class="photo-area">
+      <img id="product-shot" alt="红色 Model 3 焕新版" fetchpriority="high" width="1920" height="1080">
+      <div class="product-name">
+        <div class="overline" id="product-tag">2024　/　双电机全轮驱动</div>
+        <h1><span id="product-title">Model 3</span><small>焕新版</small></h1>
+      </div>
+      <div class="switchShot"><span id="shot-index">01</span><span>/ 08</span>
+        <button id="prev" aria-label="上一张"><svg viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></svg></button>
+        <button id="next" aria-label="下一张"><svg viewBox="0 0 24 24"><path d="m10 5 7 7-7 7"/></svg></button>
+      </div>
+      <div class="focus-copy">
+        <div aria-live="polite" aria-atomic="true"><h2 id="focus-title">整车与五大功能域</h2>
+        <p id="focus-description">从摄像头捕捉邻车，到转向器和制动钳响应。</p></div>
+        <div class="shot-actions">
+          <a class="go" id="focus-link" href="./?case=cutin" data-route><span>进入智驾课堂</span><svg viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></svg></a>
+          <button id="watch"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M10 8v8l6-4Z" fill="currentColor"/></svg>整车短片 <small>01:00</small></button>
+          <a id="explore-model" class="jumpNode" href="./?view=tree" data-route hidden>三维拆解 ↗</a>
+        </div>
+      </div>
+    </div>
+    <div id="shot-list" role="group" aria-label="选择整车或技术特写"></div>
+  </section>
+  <nav class="home-links" aria-label="技术特写"><span>技术特写</span><a href="#drive">电驱接口</a><a href="#computer">车载电脑</a><a href="#chip-detail">芯片封装</a></nav>
+  <section class="content" id="drive" aria-labelledby="driveTitle">
+    <div class="eyebrow">FRONT DRIVE UNIT</div>
+    <h2 class="heading2" id="driveTitle">前电驱的三类接口</h2>
+    <p class="subtitle">高压线束传递电能，低压接口传递控制信号，冷却管带走热量。</p>
+    <div class="boardlayout driveLayout">
+      <figure>
+        <div class="driveFrame">
+          <img id="driveShot" loading="lazy" decoding="async" data-pic="ports" alt="前逆变器上的高压接头、低压插头和冷却管" width="1920" height="1080">
+          <video id="railClip" muted playsinline preload="none" data-movie="guard" aria-label="中部护板与电缆的拆合演示" hidden></video>
+          <div id="drivePins" role="group" aria-label="图中标注"></div>
+        </div>
+        <div class="viewControls" role="group" aria-label="底盘视角">
+          <button data-view="ports" aria-pressed="true">接口近景</button>
+          <button data-view="covered" aria-pressed="false">护板合拢</button>
+          <button data-view="under" aria-pressed="false">移开护板</button>
+          <button id="railPlay"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 1 15 8 2 15Z"/></svg><span>播放拆合</span></button>
+        </div>
+        <div class="railControls" hidden>
+          <input type="range" min="0" max="119" id="railProgress" step="1" value="0" aria-label="护板拆合动画的当前帧">
+          <span id="railTime">0.0 / 5 s</span>
+        </div>
+        <figcaption class="frameLegend"><span id="driveCamera">前逆变器</span>
+          <span class="microLinks"><button id="togglePins" aria-pressed="true">隐藏标注</button><a id="driveOriginal" href="media/ports.webp" target="_blank" rel="noopener">查看大图 ↗</a></span>
+        </figcaption>
+      </figure>
+      <div>
+        <div id="driveParts" role="group" aria-label="电驱与底盘连接"></div>
+        <a class="jumpNode" href="./?lesson=drive" data-route>电驱加速工况　→</a>
+        <div class="references"><a id="driveRef" target="_blank" rel="noopener">查看 Tesla 资料 ↗</a></div>
+      </div>
+    </div>
+    <p class="footnote">蓝灰色标示低压线束，橙色标示高压线束。</p>
+  </section>
+  <section class="content" id="computer" aria-labelledby="boardTitle">
+    <div class="eyebrow">HW4 / CAR COMPUTER</div>
+    <h2 class="heading2" id="boardTitle">车载电脑里的两块板</h2>
+    <p class="subtitle">驾驶辅助板与信息娱乐板分置在冷板两侧。</p>
+    <div class="boardlayout">
+      <figure>
+        <div class="boardbar" role="group" aria-label="选择计算板">
+          <button data-card="twin" aria-pressed="true">双板与冷板</button>
+          <button data-card="ape" aria-pressed="false">智驾板</button>
+          <button data-card="ice" aria-pressed="false">座舱板</button>
+        </div>
+        <div class="twins">
+          <img id="pairShot" loading="lazy" decoding="async" data-pic="twin" width="1920" height="1080" alt="左侧驾驶辅助板、中间冷板、右侧信息娱乐板">
+        </div>
+        <figcaption class="frameLegend"><span id="pairLegend">器件面 · 双板对照</span><a id="pairOriginal" href="media/twin.webp" target="_blank" rel="noopener">查看大图 ↗</a></figcaption>
+      </figure>
+      <div>
+        <div id="pairInfo" aria-live="polite"><h3></h3><p></p></div>
+        <div class="boardActions">
+          <button id="inspectA">拆解处理器 A　↓</button><a id="pairModel" class="jumpNode" data-route href="./?node=computer">三维装配 ↗</a>
+        </div>
+        <p id="boardNote">处理器与存储器位置参考 <a href="https://service.tesla.com/docs/Model3/ServiceManual/2024/en-us/GUID-D3F51C32-0B40-47C0-AD24-D5573F13DF88.html" target="_blank" rel="noopener">Tesla 板照 ↗</a>。板边、支柱、导热配合和周边小器件为教学示意。</p>
+      </div>
+    </div>
+  </section>
+  <section class="content light" id="chip-detail">
+    <div class="eyebrow">HW4 / PROCESSOR</div>
+    <h2 class="heading2">智驾处理器封装</h2>
+    <p class="subtitle">从顶盖到焊球，观察热量与电信号如何经过不同的材料。</p>
+    <button id="backBoard" hidden>↑　返回计算板</button>
+    <div class="boardlayout">
+      <figure>
+        <div class="focusBoard">
+          <img id="still" loading="lazy" decoding="async" data-pic="chip" alt="处理器 A 的顶盖、硅裸片、封装基板和焊球阵列从上到下展开" width="1920" height="1080">
+          <video id="macro" muted playsinline preload="none" data-movie="silicon" aria-label="处理器 A 的拆合动画" hidden></video>
+        </div>
+        <div class="microControls">
+          <button id="microPlay"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 1 15 8 2 15Z"/></svg><span>播放拆合</span></button>
+          <input type="range" id="microProgress" aria-label="芯片分层动画的当前帧" min="1" max="288" value="144" step="1">
+          <span id="microTime">6.0 / 12 s</span>
+          <button id="microOpen">完全展开</button>
+        </div>
+        <figcaption class="frameLegend"><span id="pose">封装展开</span><span class="microLinks"><a href="media/chip.webp" target="_blank" rel="noopener">查看大图 ↗</a></span></figcaption>
+      </figure>
+      <div><div id="parts" aria-label="封装结构"></div><a class="jumpNode" data-route href="./?node=ape-soc-a">三维拆解 ↗</a></div>
+    </div>
+
+  </section>
+  <footer class="credits"><span>基于 2024 Model 3 公开资料的系统工程教学模型</span>
+    <div><a href="chips.html">车载芯片与控制器</a><button id="landing-info">资料与署名</button><a href="#landing">返回顶部 ↑</a></div>
+  </footer>
+  <dialog id="cinema" aria-labelledby="cinema-title">
+    <div class="cinema-head"><strong id="cinema-title">Model 3 焕新版</strong><button aria-label="关闭短片"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div>
+    <video controls playsinline muted preload="none" data-movie="tour" aria-label="整车与底盘"></video>
+    <div class="chapter"><button data-at="0">00:00 前侧</button><button data-at="16">00:16 底盘</button><button data-at="30">00:30 俯瞰</button><button data-at="44">00:44 车尾</button></div>
+  </dialog>
+</main>
+<main class="workbench" id="modelSpace" aria-label="汽车系统交互模型">
+<aside class="navigator"><div class="nav-heading"><h2 id="nav-title">装配目录</h2><span id="nav-count"></span><button type="button" id="collapseList" aria-label="关闭目录">×</button></div>
 <label class="searchbox"><span class="search-icon" aria-hidden="true"></span><input type="search" id="search" aria-label="搜索模型部件" placeholder="搜索名称、接口或料号" autocomplete="off"></label>
-<div id="navigation"></div><div class="nav-foot"><button id="sources">模型与资料</button><span>HW4 · SOP8</span></div></aside>
-<section class="stage"><header class="stage-head"><button id="film-return" type="button" hidden></button><nav id="crumbs" aria-label="当前装配路径"></nav>
-<div class="title-row"><h1 id="heading">基于 2024 Model 3 公开资料的系统工程教学模型</h1><span class="view-mode" id="view-mode">装配视图</span></div>
-<p id="subtitle">博世五大功能域 · 焕新版 · Fremont · 北美左舵 · 长续航全轮驱动</p>
-<section id="film-controls" aria-label="连续行驶动画" hidden>
+<div id="navigation"></div><div class="nav-foot"><button id="sources">模型与资料</button><span>Model 3　/　2024</span></div></aside>
+<section class="stage"><header class="stage-head"><button id="courseList" aria-label="打开目录">目录 <span>☰</span></button><button id="film-return" type="button" hidden></button><nav id="crumbs" aria-label="当前装配路径"></nav>
+<div class="title-row"><h1 id="heading">Model 3 焕新版</h1><span class="view-mode" id="view-mode">装配视图</span></div>
+<p id="subtitle">2024 · 双电机全轮驱动</p>
+<section id="film-controls" aria-label="行驶工况" hidden>
 <p id="film-caption"></p>
 <div class="film-transport"><button id="film-play" type="button">播放</button>
 <input id="film-seek" aria-label="行驶动画时间（秒）" type="range" min="0" max="12" step="0.05" value="0"><output id="film-time"></output></div>
@@ -32,9 +203,9 @@
 <button id="core-next" aria-label="下一个讲解环节" title="下一个讲解环节">›</button></nav></header>
 <div class="stage-visual"><div id="viewport" class="viewport"><canvas id="model-canvas" tabindex="0" aria-label="可点击拆解的三维整车，拖动旋转，滚轮缩放"></canvas>
 <div id="labels" aria-label="当前层的模型标注"></div>
-<div id="road-region" hidden><output id="road-speed" aria-label="道路车速"></output></div>
+<div id="road-region" hidden><span class="road-caption">道路视角</span><output id="road-speed" aria-label="道路车速"></output></div>
 <section id="cutaway" aria-label="同步车内透视" hidden>
-<header><strong>车内透视</strong><span>点部件或标签可暂停拆解</span></header><svg id="cut-labels" aria-label="可拆解的模型部件"></svg>
+<header><strong>车内透视</strong><span>点选部件拆解</span></header><svg id="cut-labels" aria-label="可拆解的模型部件"></svg>
 <div id="cut-key"></div></section>
 <div id="film-inset" hidden><span>前视摄像头 · 示意</span></div>
 <span id="film-callout" hidden></span>
@@ -42,17 +213,17 @@
 <div class="view-tools"><button id="fit" title="适配视图" aria-label="适配视图"><span class="fit-icon"></span></button>
 <button id="tags" title="切换部件标注" aria-label="部件标注" aria-pressed="true">标</button>
 <button id="fullscreen" title="切换全屏" aria-label="切换全屏"><span class="full-icon"></span></button></div>
-<div id="progress" class="progress" role="status"><span class="pulse"></span><span id="progress-text">正在读取车辆装配…</span></div>
+<div id="progress" class="progress" role="status"><span class="pulse"></span><span id="progress-text">载入模型…</span></div>
 <span class="view-tip" id="view-tip">单击拆解 · 拖动旋转 · 滚轮缩放</span></div>
 <aside id="adas-lab" aria-label="可调参数的智驾教学实验" hidden></aside></div>
 <section id="film-data" aria-label="行驶动画信号与车辆响应" hidden>
 <div id="drive-instruments" hidden><div>逆变器电流 <meter id="drive-current" min="0" max="150"></meter> <b id="drive-input"></b></div><div>电机 <b id="drive-motor"></b></div><div>减速后半轴 / 后轮 <b id="drive-shaft"></b></div><div>道路车速 <b id="drive-speed"></b></div><small>示例减速比 9∶1，轮胎有效半径 0.334 m。彩色刻线显示旋转方向。</small></div>
-<div id="branch-status" hidden><div>前视摄像头 → HW4<strong id="branch-vision"></strong></div><div>HW4 → 助力转向器<strong id="branch-steer"></strong></div><div>HW4 → 液压单元 → 制动钳<strong id="branch-brake"></strong></div></div>
-<ol id="film-chain"><li>前视采样</li><li>目标跟踪</li><li>智驾计算</li><li>底盘请求</li></ol>
+<div id="branch-status" hidden><div>摄像头 → HW4<strong id="branch-vision"></strong></div><div>HW4 → 转向器<strong id="branch-steer"></strong></div><div>HW4 → 液压制动<strong id="branch-brake"></strong></div></div>
+<ol id="film-chain"><li>前视观测</li><li>目标跟踪</li><li>智驾计算</li><li>底盘请求</li></ol>
 <div id="film-topic-meters" class="film-meters" hidden></div>
 <div id="film-case-meters" class="film-meters"><div>本车速度<strong><b id="film-speed"></b> km/h</strong></div><div>纵向净距<strong><b id="film-gap"></b> m</strong></div>
 <div>前轮角 · 请求 / 响应<strong><b id="film-command"></b> / <b id="film-steer"></b></strong></div><div>加速度 · 请求 / 响应<strong><b id="film-brake"></b> / <b id="film-accel"></b> m/s²</strong></div></div>
-<div class="film-foot"><span>教学示例 · <b id="film-rate"></b></span><div class="film-links"><a href="sbw.html" id="sbw-alt" target="_blank" rel="noopener" hidden>前轴线控转向模型 ↗</a><button id="film-study">分步拆解</button><button id="film-next" hidden></button></div></div>
+<div class="film-foot"><span>仿真示例 <b id="film-rate"></b></span><div class="film-links"><a href="sbw.html" id="sbw-alt" target="_blank" rel="noopener" hidden>线控转向 ↗</a><button id="film-study">分步拆解</button><button id="film-next" hidden></button></div></div>
 </section>
 <section class="inspector" aria-label="部件与讲解"><div class="detail-title"><span id="detail-kind"></span><h2 id="detail-title">整车装配</h2></div>
 <p class="detail-copy" id="detail-copy"></p><dl id="io"></dl><div id="core-detail" hidden></div><div class="evidence" id="evidence"></div>
@@ -60,9 +231,9 @@
 </section></main>
 <dialog id="about" aria-labelledby="about-title"><div class="dialog-head"><h2 id="about-title">基于 2024 Model 3 公开资料的系统工程教学模型</h2><button id="close-about" aria-label="关闭资料">×</button></div>
 <p>2024 Tesla Model 3 焕新版，Fremont 北美左舵长续航全轮驱动参考配置。车型外廓、装配、连接器及信号路径按公开资料组织。</p>
-<p>当前版本展示 AI 系统工程的应用层。五个功能域描述整车内的分工，可从总成、控制器、芯片和接口追踪跨域信号。</p>
-<p>后续将补充模型层和基础设施层，关联车辆功能、参与这些功能的 AI 模型及其运行所需的资源。</p>
-<p>各部件的功能域归属按教学视角划分。模型中的布线路径、部分内部尺寸及电池样段按展示需要重建。各部件的资料入口随当前选择显示。</p>
+<p>五个功能域描述整车内的分工。工况数据用于演示信号传递和车辆响应，未使用实车遥测。</p>
+
+<p>线束走向、芯片封装、冷板结构和电池样段为工程示意。主车保留转向柱和电动助力转向，前轴线控转向为独立对照。</p>
 <p id="classroom-scope"></p>
 <p>方向盘和转向器归入底盘与运动控制域，共用热管理回路归入动力与能源域，座舱空调箱归入车身与舒适域。HW4 车载电脑保留完整装配，座舱信息娱乐域通过关联入口访问机箱内的信息娱乐板和网联板。</p>
 <p>外观网格作者 RBLXSupercars，公开副本上传者 brandonleong28。模型经分件、比例校准、蒙皮裁切和装配重建。外观使用 CC BY 4.0，网页渲染使用 Three.js。</p>
@@ -72,6 +243,6 @@
 <a href="https://service.tesla.com/docs/Model3/ElectricalReference/" target="_blank" rel="noopener">Tesla 电气资料</a>
 <a href="vendor/three/LICENSE" target="_blank" rel="noopener">Three.js 许可证</a></div></dialog>
 <div id="announce" class="sr-only" aria-live="polite"></div>
-<script>if(location.protocol==='file:'){document.querySelector('#progress-text').textContent='请通过 GitHub Pages 网页地址打开模型。';}</script>
-<script type="module" src="app.js"></script>
+
+<script type="module" src="portal.js"></script>
 </body></html>

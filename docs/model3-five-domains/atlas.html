@@ -1,18 +1,31 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>原厂图册 · 基于 2024 Model 3 公开资料的系统工程教学模型</title>
+<title>原厂图册 · AI 系统工程</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="atlas.css"><link rel="stylesheet" href="console.css">
-</head><body class="atlas-page">
-<header class="mast"><div class="brand"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><span>AI系统工程 · 应用层</span></div>
-<nav class="atlas-top"><a href="./">三维整车</a><a href="atlas.html" aria-current="page">原厂图册</a></nav></header>
+<meta name="theme-color" content="#0b1016"><link rel="icon" type="image/svg+xml" href="emblem.svg">
+<link rel="stylesheet" href="navigation.css"><link rel="stylesheet" href="reference.css"></head><body class="atlas-page">
+<header class="crown">
+  <a class="wordmark" href="./" aria-label="AI 系统工程首页">
+    <svg viewBox="0 0 42 32" aria-hidden="true"><path d="M0 21 26 14 26 21 0 28ZM8 10 34 3 34 10 8 17ZM16 25 42 18 42 25 16 32Z"/></svg>
+    AI 系统工程<span>应用层</span>
+  </a>
+  <nav class="tabs" aria-label="主导航">
+    <a id="mode-start" href="./">首页</a>
+    <a id="mode-tree" href="./?view=tree">自由拆解</a>
+    <a id="mode-lesson" href="./?lesson=overview">系统演示</a>
+    <a id="mode-core" href="./?case=cutin">智驾课堂</a>
+    <a id="mode-atlas" aria-current="page" href="atlas.html">原厂图册</a>
+  </nav>
+  <div class="navTools"><a class="returnPage" href="./?view=tree">整车拆解　↗</a></div>
+</header>
 <main class="atlas-layout">
-<aside class="atlas-rail"><h2>车型与功能域</h2><p>2024 Model 3 焕新版<br>Fremont · 北美左舵 · 长续航 AWD</p>
+<aside class="atlas-rail"><h2>车型与功能域</h2><p>2024 Model 3 焕新版<br>北美左舵 · 长续航 AWD</p>
 <nav id="domains" aria-label="按博世功能域筛选"></nav>
 <details class="library-sources"><summary>原厂资料入口</summary><div id="source-list"></div></details></aside>
 <section class="atlas-main">
 <h1>Model 3 原厂图册</h1>
-<p class="atlas-sub">从维修图、车身结构图和电气图查找装配依据，可从已关联的条目进入三维模型。</p>
+<p class="atlas-sub">按功能域查阅维修图、车身结构图和电气图，定位对应的三维零件。</p>
 <div class="atlas-filters">
 <label class="searchbox"><span class="search-icon" aria-hidden="true"></span><input id="atlas-search" type="search" placeholder="搜索部件、X 编号、英文名称或料号" aria-label="搜索原厂图册"></label>
 <select id="atlas-kind" aria-label="资料类型"><option value="">全部资料</option></select>
@@ -23,4 +36,4 @@
 <nav id="pages" class="atlas-pagination" aria-label="翻页"></nav>
 </section></main>
 <dialog id="coverage"><div class="dialog-head"><h2>资料覆盖与适用范围</h2><button type="button" id="close-coverage" aria-label="关闭">×</button></div><div id="coverage-text"></div></dialog>
-<script type="module" src="atlas.js"></script></body></html>
+<script type="module" src="atlas.js?v=studio1"></script></body></html>

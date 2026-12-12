@@ -1,0 +1,67 @@
+/* Shared reference pages within the Model 3 site */
+:root{--ink:#edf4fd;--muted:#a4b2c4;--line:#ffffff21;--accent:#76dfea;--tint:#21313d;--paper:#111923;--focus:#ff7863}
+body.atlas-page,body.sbw-page,body.chips-page{background:#0c1118;color:#f1f6fb;line-height:1.6}
+.crown{width:100%;max-width:none;line-height:1.25}
+.crown .tabs a{margin-left:0}
+.crown .navTools .returnPage{font-size:14px;color:#c3d3e5;letter-spacing:.02em}
+.crown .navTools a:hover,.crown .tabs a:hover{color:white;text-decoration:none}
+body main a,body main summary,body main footer a{color:#75dcea}
+body main a:hover,body main summary:hover,.crown .navTools .returnPage:hover{color:#fda690}
+body main h1{letter-spacing:-.03em}
+body main :focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+body main input,body main select,body main button{font-family:var(--face);color:inherit}
+body main input[type=range],body main input[type=checkbox]{accent-color:var(--signal)}
+.atlas-rail{background:#10161e;border-color:var(--edge)}
+.atlas-rail h2,.atlas-main h1,.atlas-record>summary strong,.dimension-panel h3,#coverage h2{color:#f3f7fc}
+.atlas-rail nav button{color:#cfdeee;border-radius:5px}
+.atlas-rail nav button[aria-pressed=true]{color:#fff;background:#ff644b1a;border-color:var(--signal)}
+.atlas-rail nav button:hover,.atlas-record:hover{background:#ffffff07}
+.atlas-filters .searchbox,.atlas-filters select,.dimension-options select{background:#16202c;border-color:#ffffff30;border-radius:6px;color:#dee8f4}
+#atlas-search{color:#f2f7ff;background:none}
+#atlas-search::placeholder{color:#92a1b5}
+.atlas-main{max-width:1340px;min-width:0}
+.atlas-main h1{font-size:clamp(28px,2.7vw,54px);letter-spacing:-.02em}
+.atlas-content,.atlas-main .atlas-content p,.dimension-panel p{color:#c3d0de}
+.atlas-main .atlas-links a{color:#a3ddeb;border-color:#48616e}
+.atlas-main .atlas-model{background:#153543}
+.atlas-meta{line-height:1.55}
+.atlas-record[open]{padding:0 14px 8px;background:#141e29;border-radius:7px}
+.atlas-pagination button{color:#d7e4f0;background:#182230;min-width:35px;border:1px solid #ffffff24;padding:5px 9px;border-radius:5px}
+.atlas-pagination button[aria-current=page]{color:#fff;background:#bc402c}
+#coverage,.dimension-panel{background:#162330;color:#d9e7f4;border:1px solid #ffffff2a;border-radius:10px}
+#coverage .dialog-head{background:#162330;color:white}
+#coverage p,#coverage li{color:#bfcddd}
+#coverage::backdrop{background:#020710ab;backdrop-filter:blur(6px)}
+.chips-page .model{color:var(--focus)}
+.chips-page .intro h1{font-size:clamp(30px,3vw,54px);letter-spacing:-.02em}
+.chips-page .topic{border-color:#435366}
+.chips-page .topic>p,.chips-page .intro>p:last-child{color:#c0cedf}
+.chips-page .topic .targets a{color:#94e5ee;border-color:#ffffff32}
+.chips-page .topic summary,.chips-page .topic li p{color:#adbbce}
+.chips-page .figure img[src^="media/"]{aspect-ratio:16/9}
+.chips-page .figure{background:#222e3b;border-radius:8px}
+.sbw-page .crown span{padding-left:12px}
+.sbw-page main h1{display:inline-block;margin-right:16px;vertical-align:middle;font-size:clamp(26px,2.75vw,53px)}
+.distinction{display:inline-block;font-size:13px;border-left:2px solid var(--signal);padding-left:10px;vertical-align:middle;color:#adc1d4;line-height:1.15}
+.sbw-page .intro,.sbw-page footer,.sbw-page .choose,.sbw-page #desc,.sbw-page dt,.sbw-page .legend{color:#b3c4d6}
+.sbw-page .workspace,.sbw-page aside,.sbw-page .controls,.sbw-page dl div{border-color:#ffffff21;background:#101821}
+.sbw-page .stage{background:radial-gradient(ellipse at 50% 50%,#344454 2%,#1d2a38 60%,#121b26)}
+.sbw-page #load{background:#131f2cce;color:#fff}
+.sbw-page .controls button,.sbw-page select,.sbw-page li button{background:#1d2937;color:#e3edf9;border:1px solid #ffffff30;border-radius:6px}
+.sbw-page .controls button:first-child,.sbw-page .controls button[aria-pressed=true]{background:var(--signal);color:#fff;border-color:var(--signal)}
+.sbw-page .controls button:hover,.sbw-page li button:hover{background:#345061}
+.sbw-page dd,.sbw-page output{color:#a0ecf6;font-family:var(--digits)}
+.sbw-page aside{min-width:0}
+.sbw-page .legend span:before{background:#56bbff}
+.sbw-page .legend span+span:before{background:#ffc065}
+@media(max-width:800px){
+ .crown .navTools .returnPage{font-size:12px}
+ .atlas-main{padding:20px 17px 40px}
+ .atlas-page .atlas-rail nav button[aria-pressed=true]{border-color:#ff715e73}
+ .chips-page main{width:calc(100% - 34px)}
+ .chips-page .intro{padding-block:21px}
+ .sbw-page .distinction{margin-block:4px}
+ .sbw-page .intro{font-size:14px}
+ .sbw-page .stage{height:clamp(285px,39svh,405px)}
+}
+@media(max-width:360px){.crown .navTools .returnPage{letter-spacing:0;font-size:11px}}

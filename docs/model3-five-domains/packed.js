@@ -1,5 +1,5 @@
 // GitHub Pages serves these precompressed files as opaque bytes. Older browsers use the original assets.
-export async function assetBytes(path, revision) {
+export async function assetBytes(path, revision, fallback = path) {
   const packed = typeof DecompressionStream === 'function';
   const suffix = revision ? '?v=' + encodeURIComponent(revision) : '';
   if (packed) {
@@ -11,7 +11,7 @@ export async function assetBytes(path, revision) {
       console.warn('正在回退到标准资源', path, error);
     }
   }
-  const response = await fetch(path + suffix);
+  const response = await fetch(fallback + suffix);
   if (!response.ok) throw new Error('无法读取 ' + path);
   return response.arrayBuffer();
 }

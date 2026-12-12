@@ -58,18 +58,24 @@ function dimensionPanel(data){
   }
   selectFigure();figureSelect.onchange=selectFigure;pairSelect.onchange=selectPair;return section;
 }
+function sourceNote(text){
+  if(!text)return '';
+  if(text.includes('正文链接返回 404'))return '维修目录收录此项目，正文暂不可用。';
+  if(text.includes('epc.tesla.com'))return '在 Tesla 零件目录中按车型、市场或 VIN 查询零件号与装配图。';
+  return text;
+}
 function details(r){
   const content=element('div','','atlas-content'),links=element('div','','atlas-links');
   if(r.en&&r.en!==r.label)content.append(element('p',r.en));
-  if(r.geometryWork)content.append(element('p','本模型已按图更新'+r.geometryWork+'。'));
+  if(r.geometryWork)content.append(element('p','对应结构 · '+r.geometryWork));
   for(const e of r.examples||[]){
     content.append(element('p',e.fact));
     if(e.boundary)content.append(element('p',e.boundary,'atlas-boundary'));
   }
-  if(r.scopeNote)content.append(element('p',r.scopeNote,'atlas-boundary'));
+  if(r.scopeNote)content.append(element('p',sourceNote(r.scopeNote),'atlas-boundary'));
   if(r.dimensionTable)content.append(dimensionPanel(atlas.measurements));
   if(r.partNumbers?.length)content.append(element('p',r.partNumbers.join(' · ')));
-  if(valid(r.url))links.append(link('原厂条目',r.url));
+  if(valid(r.url)&&!r.scopeNote?.includes('正文链接返回 404'))links.append(link('原厂条目',r.url));
   if(valid(r.zhUrl)&&r.zhUrl!==r.url)links.append(link('原厂中文页',r.zhUrl));
   if(valid(r.locationUrl))links.append(link('位置图',r.locationUrl));
   if(valid(r.faceUrl))links.append(link('连接器端面',r.faceUrl));
@@ -115,7 +121,7 @@ function recordRow(r){
   const title=r.kind==='connector'&&!normalize(r.label).includes(normalize(r.id))?r.id+' · '+r.label:r.label||r.en;
   summary.append(element('strong',title),element('span',[
     types[r.kind]||r.kind,r.chapter,r.variant||'',r.applicability==='other-variant'?'其他配置':'',r.figures?.length?r.figures.length+' 个图示':'',
-    r.geometryWork?'已按图更新模型':r.examples?.length?'已核对装配关系':r.nodes?.length?'模型引用此资料':''
+    r.geometryWork?'结构参照':r.examples?.length?'装配关系':r.nodes?.length?'关联模型':''
   ].filter(Boolean).join(' · '),'atlas-meta'));
   row.append(summary);
   row.addEventListener('toggle',()=>{if(row.open&&row.childElementCount===1)row.append(details(r));});
@@ -160,9 +166,17 @@ async function start(){
   }
   for(const s of atlas.sources)if(valid(s.url)){
     const entry=element('div');entry.append(link(s.label,s.url));
-    if(s.note)entry.append(element('small',s.note));el('source-list').append(entry);
+    if(s.note)entry.append(element('small',sourceNote(s.note)));el('source-list').append(entry);
   }
-  for(const s of atlas.coverage)el('coverage-text').append(element('p',s));
+  const count=kind=>atlas.records.filter(r=>r.kind===kind).length.toLocaleString('zh-CN');
+  const related=atlas.records.filter(r=>r.nodes?.length).length;
+  const scope=[
+    '资料按 2024 Model 3 焕新版北美左舵长续航全轮驱动配置组织。原厂手册同时收录其他市场、生产批次与选装配置。',
+    '维修手册 '+count('manual')+' 项，车身碰撞维修 '+count('collision')+' 项，车主手册 '+count('owner')+' 项。',
+    'Fremont SOP8 电气资料含 '+count('connector')+' 个连接器和 '+count('schematic')+' 张电路图，可按连接器编号检索。',
+    related+' 个条目关联了三维部件。图示链接指向 Tesla 公开资料，零件适用性以具体车型和 VIN 为准。'
+  ];
+  for(const line of scope)el('coverage-text').append(element('p',line));
   if(state.domain&&!(state.domain in atlas.domains))state.domain='';
   if(state.kind&&!kinds.has(state.kind))state.kind='';
   const field=el('atlas-search');field.value=state.q;field.oninput=()=>filter('q',field.value);
@@ -172,4 +186,4 @@ async function start(){
   el('coverage-button').onclick=()=>el('coverage').showModal();el('close-coverage').onclick=()=>el('coverage').close();
   draw();
 }
-start().catch(err=>{el('total').textContent='图册加载失败，请从本机网页入口重开。 '+err.message;});
+start().catch(err=>{el('total').textContent='图册加载失败，请刷新重试。';});

@@ -20,12 +20,43 @@ export function buildCourseRoad(run){
     const p=at(s,l),m=new T.Mesh(geo,material(c));m.position.set(p.x,(p.y||0)+y,p.z);m.rotation.y=p.yaw;root.add(m);return m;
   }
   function box(w,h,d,c,s,l,y){return put(new T.BoxGeometry(w,h,d),c,s,l,y);}
-  const white=0xf3f6ef;
-  strip(10,-7,-28,158,-.06,0x9bb9a8);strip(5.75,-2.15,-28,158,-.02,0x405465);
-  for(const l of [-1.88,5.48])strip(l+.065,l-.065,-28,158,.008,white);
-  for(let s=-25;s<152;s+=7)strip(1.87,1.73,s,s+3,.012,white);
-  const post=new T.BoxGeometry(.13,.64,.13);
-  for(let s=-25;s<155;s+=8)for(const l of [-2.6,6.2])put(post,0xb1cbbf,s,l,.3);
+  // Low-contrast survey grid on the ground outside the road.
+  const terrain=new T.Mesh(new T.PlaneGeometry(520,520),new T.ShaderMaterial({
+    vertexShader:`varying vec3 p;
+      void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+    fragmentShader:`varying vec3 p;
+      void main(){
+        vec2 grid=abs(fract(p.xz/2.5-.5)-.5)/max(fwidth(p.xz/2.5),vec2(.0001));
+        float line=1.-min(min(grid.x,grid.y),1.);
+        float point=1.-smoothstep(.35,1.8,length(grid));
+        float k=1.-smoothstep(20.,88.,distance(cameraPosition,p));
+        vec3 c=vec3(.004,.009,.018)+k*(vec3(.003,.007,.011)+vec3(.016,.035,.052)*(line*.63+point*1.5));
+        gl_FragColor=vec4(c,1.);
+        #include <colorspace_fragment>
+      }`
+  }));
+  terrain.rotation.x=-Math.PI/2;terrain.position.set(50,-.17,-16);root.add(terrain);
+  const white=0xcad7e0;
+  const spans=run.prop==='crossing'?[[-28,run.mark-2.35],[run.mark+2.35,158]]:[[-28,158]];
+  strip(6.52,-2.92,-28,158,-.075,0x162838);
+  strip(5.82,-2.22,-28,158,-.02,0x334454);
+  for(const [start,end] of spans){
+    for(const l of [-1.88,5.48]){
+      const dir=Math.sign(l),rail=l+dir*.64;
+      strip(l+.052,l-.052,start,end,.008,white);
+      strip(rail+.13,rail-.13,start,end,.055,0x516e86);
+      strip(rail+.035,rail-.035,start,end,.066,0x72bfd6);
+      strip(rail+dir*.94,rail+dir*.90,start,end,-.08,0x254657);
+    }
+  }
+  for(let s=-25;s<152;s+=7)strip(1.86,1.74,s,s+3,.012,white);
+  const post=new T.BoxGeometry(.115,.55,.115),light=new T.BoxGeometry(.14,.13,.14);
+  for(let s=-25;s<155;s+=6){
+    if(run.prop==='crossing'&&Math.abs(s-run.mark)<3)continue;
+    for(const l of [-2.52,6.12]){
+      put(post,0x7891a6,s,l,.29);put(light,0x70e4fa,s,l,.61);
+    }
+  }
   function sign(s,l,text){
     const p=at(s,l),cv=document.createElement('canvas');cv.width=256;cv.height=112;
     const ctx=cv.getContext('2d'),texture=new T.CanvasTexture(cv);texture.colorSpace=T.SRGBColorSpace;
@@ -59,13 +90,31 @@ export function buildCourseRoad(run){
       break;
     case 'screen':box(12,2.3,.22,0x8897a2,31,2,1.15);break;
     case 'crossing':{
-      box(4.2,.045,36,0x405465,run.mark,0,-.004);
+      box(4.55,.055,48,0x334454,run.mark,0,.001);
+      for(const l of [-13,16.6])for(const edge of [-2,2])box(.11,.016,21,white,run.mark+edge,l,.035);
       strip(1.7,-1.75,run.mark-5,run.mark-4.8,.035,white);sign(run.mark-6,-2.9,'让行');break;
     }
     case 'limit':{
       const set=sign(run.mark,-2.85,'40');update=a=>set(String(a.limit));break;
     }
   }
+  // Draw the stationary markings, bollards and curbs in one pass.
+  const vertices=[],colors=[],baked=new Set(),pt=new T.Vector3();
+  for(const piece of root.children.slice()){
+    if(!piece.isMesh||piece===terrain||piece.geometry.type==='SphereGeometry')continue;
+    piece.updateMatrix();
+    const {index,attributes}=piece.geometry,position=attributes.position;
+    for(let i=0;i<(index?.count??position.count);i++){
+      pt.fromBufferAttribute(position,index?index.getX(i):i).applyMatrix4(piece.matrix);
+      vertices.push(pt.x,pt.y,pt.z);colors.push(...piece.material.color.toArray());
+    }
+    piece.removeFromParent();baked.add(piece.geometry);
+  }
+  for(const geometry of baked)geometry.dispose();
+  const road=new T.BufferGeometry();
+  road.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  road.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  root.add(new T.Mesh(road,new T.MeshBasicMaterial({vertexColors:true,toneMapped:false,side:T.DoubleSide})));
   return {root,update,dispose(){
     const gs=new Set(),ms=new Set(materials.values());root.traverse(o=>{if(o.isMesh)gs.add(o.geometry);if(o.material)ms.add(o.material);});
     for(const g of gs)g.dispose();for(const m of ms){m.map?.dispose();m.dispose();}root.removeFromParent();

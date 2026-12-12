@@ -21,7 +21,7 @@ export class VehicleCutaway{
     this.scene.add(new T.HemisphereLight(0xf5ffff,0x7495af,2.1));
     const light=new T.DirectionalLight(0xffffff,2.5);light.position.set(-1,4,2);this.scene.add(light);
     this.camera=new T.OrthographicCamera(-3,3,2,-2,.01,40);
-    const shell=new T.MeshBasicMaterial({color:0x89bed3,opacity:.072,transparent:true,depthWrite:false});
+    const shell=new T.MeshBasicMaterial({color:0x89c0dd,opacity:.116,transparent:true,depthWrite:false});
     const skins=[];
     for(const [id,meshes] of view.leafMeshes){
       if(!['outer','glass','closures'].some(k=>view.descendant(id,k)))continue;
@@ -148,9 +148,9 @@ export class VehicleCutaway{
     }
     this.tags=labels.map(id=>{
       const g=svg('g',{'data-inspect':id,role:'button',tabindex:0,'aria-label':'拆解'+names[id]});
-      const path=svg('path',{fill:'none',stroke:'#99baca'}),dot=svg('circle',{r:3.4,'data-inspect':id});
+      const path=svg('path',{fill:'none',stroke:'#819fb8','stroke-width':'1.1'}),dot=svg('circle',{r:3.4,'data-inspect':id});
       const hitArea=svg('rect',{height:36,fill:'transparent',class:'cut-hit'});
-      const bg=svg('rect',{height:19,rx:3,fill:'#102b3b','fill-opacity':'.94'});
+      const bg=svg('rect',{height:25,rx:5,fill:'#142538','fill-opacity':'.94',stroke:'#445d76'});
       const text=svg('text',{fill:'#eefaff','font-size':13});text.textContent=names[id];
       g.append(hitArea,bg,text);this.labels.append(path,dot,g);return {id,path,dot,hitArea,bg,text,p:this.part(id)};
     });
@@ -174,12 +174,12 @@ export class VehicleCutaway{
       group.sort((a,b)=>a.y-b.y);
       group.forEach(({path,dot,hitArea,bg,text,x,y},i)=>{
         const lane=46+(h-80)*(i+.5)/group.length;
-        const width=this.key==='drive'?94:text.textContent.length*13+10,left=side?w-width-5:5;
+        const pad=w>450?15:8,width=this.key==='drive'?114:text.textContent.length*13+20,left=side?w-width-pad:pad;
         const elbow=side?left:left+width;
-        path.setAttribute('d',`M${x} ${y} L${elbow} ${lane}`);
-        dot.setAttribute('cx',x);dot.setAttribute('cy',y);bg.setAttribute('x',left);bg.setAttribute('y',lane-10);bg.setAttribute('width',width);
+        path.setAttribute('d',`M${x} ${y} L${elbow+(side?-12:12)} ${lane} H${elbow}`);
+        dot.setAttribute('cx',x);dot.setAttribute('cy',y);bg.setAttribute('x',left);bg.setAttribute('y',lane-13);bg.setAttribute('width',width);
         hitArea.setAttribute('x',left);hitArea.setAttribute('y',lane-18);hitArea.setAttribute('width',width);
-        text.setAttribute('x',left+5);text.setAttribute('y',lane+4);
+        text.setAttribute('x',left+10);text.setAttribute('y',lane+4);
       });
     }
     this.width=w;this.height=h;
@@ -231,7 +231,7 @@ export class VehicleCutaway{
     }
     const x=panel.offsetLeft,y=canvasHeight-panel.offsetTop-h;
     renderer.setScissorTest(true);renderer.setViewport(x,y,w,h);renderer.setScissor(x,y,w,h);
-    renderer.setClearColor(0x102534,1);renderer.render(this.scene,this.camera);
+    renderer.setClearColor(0x0d1826,1);renderer.render(this.scene,this.camera);
     renderer.setClearColor(0,0);renderer.setScissorTest(false);
   }
 }

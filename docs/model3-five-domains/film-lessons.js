@@ -1,6 +1,6 @@
 // Paths describe functional relationships. Intermediate IDs locate the corresponding
 // assemblies in the teaching model; clocks and channel delays are illustrative.
-export const palette={vision:0x45dcff,steering:0xffc653,braking:0xff806f,feedback:0xcbacff,power:0xffc653,cooling:0x65deb5,compute:0x75acf9};
+export const palette={vision:0x45dcff,steering:0xffc653,braking:0xff806f,feedback:0xcbacff,power:0x71e3a5,cooling:0x65deb5,compute:0x75acf9};
 const edge=(kind,ids,clock)=>({kind,ids:ids.split(' '),clock});
 const observe=edge('vision','forward0 ap_video apboard','image');
 const steering=edge('steering','apboard x120 x193 epas','steer');

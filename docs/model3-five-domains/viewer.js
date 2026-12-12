@@ -9,6 +9,25 @@ const front = new T.Vector3(1.06,.57,1.43).normalize();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const easing = t => t*t*(3-2*t);
 
+function finishStudioMaterials(scene){
+  const seen=new Set();
+  scene.traverse(o=>{
+    const m=o.material;
+    if(!o.isMesh||!m?.color||seen.has(m))return;
+    seen.add(m);
+    const finish=m.name.trim().split(/\s+/).pop();
+    if(finish==='paint'){
+      m.color.setHex(0xa70b18);m.roughness=.23;m.metalness=.55;
+    }else if(finish==='window'){
+      m.color.setHex(0x122335);m.roughness=.135;m.metalness=.47;m.opacity=.84;
+    }else if(finish==='rubber'){
+      m.color.setHex(0x171b21);m.roughness=.76;
+    }else if(finish==='headlens'&&m.emissive){
+      m.emissive.setHex(0x84acdf);m.emissiveIntensity=.38;
+    }
+  });
+}
+
 export class VehicleView {
   constructor(canvas, labels, catalog, picked) {
     this.canvas=canvas; this.labels=labels; this.catalog=catalog; this.picked=picked;
@@ -37,21 +56,21 @@ export class VehicleView {
   }
   buildStudio() {
     this.studio=new T.Group();this.scene.add(this.studio);
-    this.studio.add(new T.HemisphereLight(0xfaffff,0x77796c,1.65));
+    this.studio.add(new T.HemisphereLight(0xf4f9ff,0x71819c,1.47));
     for(const [p,power] of [[[2.5,5,3],2.5],[[-4,3,-2],1.7],[[2,2,-4],1.05]]){
       const light=new T.DirectionalLight(0xfffcf5,power);light.position.set(...p);this.studio.add(light);
     }
-    const room=new T.Scene();room.background=new T.Color(0x9aa8ac);
-    for(const [p,s,c] of [[[0,5,-1],[8,.1,3],0xffffff],[[0,2,4],[7,1.1,.1],0xe7f0fa],
+    const room=new T.Scene();room.background=new T.Color(0x364352);
+    for(const [p,s,c] of [[[0,5,-1],[9,.1,2],0xffffff],[[0,2,4],[8,.65,.1],0xe7f0fa],[[1,2,-4],[8,.48,.1],0xcde4ff],
         [[-4,1,0],[.1,3,5],0xfaf2dc],[[0,-3,0],[10,.1,8],0x3d4b50]]){
-      const panel=new T.Mesh(new T.BoxGeometry(...s),new T.MeshBasicMaterial({color:c}));panel.position.set(...p);room.add(panel);
+      const panel=new T.Mesh(new T.BoxGeometry(...s),new T.MeshBasicMaterial({color:c}));if(p[1]>0)panel.material.color.multiplyScalar(3.4);panel.position.set(...p);room.add(panel);
     }
     const pm=new T.PMREMGenerator(this.renderer);this.env=pm.fromScene(room,.035,.1,30);
     this.scene.environment=this.env.texture;this.scene.environmentIntensity=.79;pm.dispose();
     room.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});
     const source=document.createElement('canvas');source.width=source.height=128;
     const g=source.getContext('2d'),grad=g.createRadialGradient(64,64,5,64,64,61);
-    grad.addColorStop(0,'rgba(31,49,48,.40)');grad.addColorStop(.46,'rgba(45,62,57,.25)');grad.addColorStop(1,'rgba(45,62,57,0)');
+    grad.addColorStop(0,'rgba(0,2,7,.95)');grad.addColorStop(.46,'rgba(1,3,6,.68)');grad.addColorStop(1,'rgba(0,3,9,0)');
     g.fillStyle=grad;g.fillRect(0,0,128,128);
     this.shadow=new T.Mesh(new T.PlaneGeometry(5.9,2.95),new T.MeshBasicMaterial({map:new T.CanvasTexture(source),transparent:true,depthWrite:false}));
     this.shadow.rotation.x=-Math.PI/2;this.shadow.position.set(-.07,-.005,0);this.shadow.renderOrder=-2;this.scene.add(this.shadow);
@@ -75,6 +94,7 @@ export class VehicleView {
   async loadOverview(){
     const bytes=await assetBytes('assets/overview.glb',this.catalog.revision+'-body2');
     const {scene}=await new GLTFLoader().parseAsync(bytes,'assets/');
+    finishStudioMaterials(scene);
     this.root=scene;this.scene.add(scene);
     scene.traverse(o=>{
       const id=o.userData.seId;
@@ -96,21 +116,29 @@ export class VehicleView {
     });
     scene.updateMatrixWorld(true);
   }
-  async loadDetail(){
-    const bytes=await assetBytes(this.catalog.modelFile,this.catalog.revision);
+  // The driving set borrows the same rest transforms without replacing the exploded assembly.
+  async readAssembly(bytes){
     const {scene}=await new GLTFLoader().parseAsync(bytes,'assets/');
-    this.scene.remove(this.root);this.items.clear();
-    this.root=scene;this.scene.add(scene);scene.updateMatrixWorld(true);
+    finishStudioMaterials(scene);
+    scene.updateMatrixWorld(true);
+    const items=new Map(),leafMeshes=new Map();
     scene.traverse(o=>{
       const id=o.userData.seId;if(!id)return;
       const data=this.records.get(id);if(!data)throw new Error('未知装配对象 '+id);
-      this.items.set(id,{ob:o,rest:o.position.clone(),offset:vec(data.offset)});
+      items.set(id,{ob:o,rest:o.position.clone(),offset:vec(data.offset)});
       if(data.type==='part'){
         const meshes=[];o.traverse(m=>{if(m.isMesh){m.userData.pickId=id;m.userData.baseMaterial=m.material;meshes.push(m);}});
-        this.leafMeshes.set(id,meshes);
+        if(meshes.length)leafMeshes.set(id,meshes);
       }
     });
-    if(this.items.size!==this.records.size)throw new Error('模型与装配清单版本不一致');
+    if(items.size!==this.records.size)throw new Error('模型与装配清单版本不一致');
+    return {root:scene,items,leafMeshes,records:this.records,descendant:this.descendant};
+  }
+  async loadDetail(){
+    const bytes=await assetBytes(this.catalog.modelFile,this.catalog.revision);
+    const {root,items,leafMeshes}=await this.readAssembly(bytes);
+    if(this.root)this.scene.remove(this.root);
+    this.root=root;this.items=items;this.leafMeshes=leafMeshes;this.scene.add(root);
     for(const [domain,batch] of this.proxies)this.items.get(domain).ob.add(batch);
     this.dirty=true;
   }
@@ -153,7 +181,7 @@ export class VehicleView {
     const previous=this.scope;
     this.scope=spec;this.move=null;this.cameraTween=null;
     const roots=new Set(spec.include),allow=id=>{for(const a of roots)if(this.descendant(id,a))return true;return false;};
-    const proxies=spec.overview;
+    const proxies=spec.overview&&this.proxies.size>0;
     this.picks=[];
     for(const [id,meshes] of this.leafMeshes){
       const vis=!proxies&&allow(id);
@@ -169,7 +197,7 @@ export class VehicleView {
       b.visible=proxies;if(!proxies)continue;
       for(const m of b.children){this.styleMesh(m,spec.highlight?(spec.highlight===id?'active':'context'):'');this.picks.push(m);}
     }
-    this.shadow.visible=proxies&&spec.fraction<.02&&!spec.highlight;
+    this.shadow.visible=spec.overview&&spec.fraction<.02&&!spec.highlight;
     const moves=[];
     for(const [id,{ob,rest,offset}] of this.items){
       const target=rest.clone();
@@ -260,11 +288,11 @@ export class VehicleView {
     const width=this.canvas.clientWidth,height=this.canvas.clientHeight;const used=[];
     for(const {el,id} of this.pins){
       const p=this.items.get(id).ob.getWorldPosition(new T.Vector3()).project(this.camera);
-      const px=(p.x+1)*width*.5,py=(1-p.y)*height*.5-12;
+      const px=(p.x+1)*width*.5,py=(1-p.y)*height*.5;
       if(px<0||px>width||py<0||py>height||p.z< -1||p.z>1){el.hidden=true;continue;}
       el.hidden=false;const w=el.offsetWidth,h=el.offsetHeight;
       const x=T.MathUtils.clamp(px,w/2+2,width-w/2-2);let placed=false;
-      for(const delta of [0,-23,23,-46,46,-69,69]){
+      for(const delta of [-30,30,-55,55,-80,80,0]){
         const y=T.MathUtils.clamp(py+delta,h/2+2,height-h/2-2);
         if(used.some(r=>Math.abs(x-r.x)<(w+r.w)/2+3&&Math.abs(y-r.y)<(h+r.h)/2+2))continue;
         el.style.left=x+'px';el.style.top=y+'px';used.push({x,y,w,h});placed=true;break;
@@ -292,7 +320,7 @@ export class VehicleView {
   }
   tick(now){
     requestAnimationFrame(this.tick);
-    if(document.hidden)return;
+    if(document.hidden||this.suspended)return;
     if(this.film){this.film.tick(now);return;}
     if(this.tourCue?.visible){
       const elapsed=Math.max(0,now-this.cueStart)/2200,u=elapsed%1;
