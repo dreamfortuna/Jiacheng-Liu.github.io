@@ -1,6 +1,5 @@
 import * as T from 'three';
-import {assetBytes} from './packed.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import {Studio,finishVariant,deckCameras,plate} from './studio.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 
@@ -9,39 +8,20 @@ const front = new T.Vector3(1.06,.57,1.43).normalize();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const easing = t => t*t*(3-2*t);
 
-function finishStudioMaterials(scene){
-  const seen=new Set();
-  scene.traverse(o=>{
-    const m=o.material;
-    if(!o.isMesh||!m?.color||seen.has(m))return;
-    seen.add(m);
-    const finish=m.name.trim().split(/\s+/).pop();
-    if(finish==='paint'){
-      m.color.setHex(0xa70b18);m.roughness=.23;m.metalness=.55;
-    }else if(finish==='window'){
-      m.color.setHex(0x122335);m.roughness=.135;m.metalness=.47;m.opacity=.84;
-    }else if(finish==='rubber'){
-      m.color.setHex(0x171b21);m.roughness=.76;
-    }else if(finish==='headlens'&&m.emissive){
-      m.emissive.setHex(0x84acdf);m.emissiveIntensity=.38;
-    }
-  });
-}
-
 export class VehicleView {
-  constructor(canvas, labels, catalog, picked) {
+  constructor(canvas, labels, catalog, picked, studio) {
     this.canvas=canvas; this.labels=labels; this.catalog=catalog; this.picked=picked;
     this.records=new Map(catalog.nodes.map(n=>[n.id,n])); this.items=new Map(); this.leafMeshes=new Map();
-    this.proxies=new Map(); this.variants=new Map(); this.pins=[]; this.labelsOn=true; this.dirty=true;
+    this.variants=new Map(); this.pins=[]; this.labelsOn=true; this.dirty=true;
     this.ray=new T.Raycaster(); this.scene=new T.Scene();
     this.renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
     this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
     this.renderer.setClearColor(0,0); this.renderer.outputColorSpace=T.SRGBColorSpace;
     this.renderer.toneMapping=T.ACESFilmicToneMapping; this.renderer.toneMappingExposure=1.06;
-    this.camera=new T.OrthographicCamera(-3,3,2,-2,.0003,180);
+    this.camera=new T.PerspectiveCamera(24,1,.01,180);
     this.camera.position.copy(front).multiplyScalar(10); this.camera.lookAt(0,.65,0);
     this.controls=this.orbit(this.camera);
-    this.camera.up.set(0,1,0); this.span=4; this.buildStudio();
+    this.camera.up.set(0,1,0); this.span=4;this.buildStudio();this.bank=new Studio(this,studio);
     new ResizeObserver(()=>this.resize()).observe(canvas.parentElement);
     this.resize(); this.bindPointer();
     this.tick=this.tick.bind(this); requestAnimationFrame(this.tick);
@@ -51,7 +31,11 @@ export class VehicleView {
     orbit.enableDamping=false;orbit.minZoom=.12;orbit.maxZoom=250;orbit.maxPolarAngle=Math.PI*.97;
     orbit.minDistance=.003;orbit.maxDistance=60;
     orbit.addEventListener('start',()=>{this.cameraTween=null;});
-    orbit.addEventListener('change',()=>{this.dirty=true;});
+    orbit.addEventListener('change',()=>{
+      const d=camera.position.distanceTo(orbit.target);
+      this.span=2*d*Math.tan(T.MathUtils.degToRad(camera.fov*.5));
+      this.projection();this.dirty=true;
+    });
     return orbit;
   }
   buildStudio() {
@@ -60,25 +44,13 @@ export class VehicleView {
     for(const [p,power] of [[[2.5,5,3],2.5],[[-4,3,-2],1.7],[[2,2,-4],1.05]]){
       const light=new T.DirectionalLight(0xfffcf5,power);light.position.set(...p);this.studio.add(light);
     }
-    const room=new T.Scene();room.background=new T.Color(0x364352);
-    for(const [p,s,c] of [[[0,5,-1],[9,.1,2],0xffffff],[[0,2,4],[8,.65,.1],0xe7f0fa],[[1,2,-4],[8,.48,.1],0xcde4ff],
-        [[-4,1,0],[.1,3,5],0xfaf2dc],[[0,-3,0],[10,.1,8],0x3d4b50]]){
-      const panel=new T.Mesh(new T.BoxGeometry(...s),new T.MeshBasicMaterial({color:c}));if(p[1]>0)panel.material.color.multiplyScalar(3.4);panel.position.set(...p);room.add(panel);
-    }
-    const pm=new T.PMREMGenerator(this.renderer);this.env=pm.fromScene(room,.035,.1,30);
-    this.scene.environment=this.env.texture;this.scene.environmentIntensity=.79;pm.dispose();
-    room.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});
-    const source=document.createElement('canvas');source.width=source.height=128;
-    const g=source.getContext('2d'),grad=g.createRadialGradient(64,64,5,64,64,61);
-    grad.addColorStop(0,'rgba(0,2,7,.95)');grad.addColorStop(.46,'rgba(1,3,6,.68)');grad.addColorStop(1,'rgba(0,3,9,0)');
-    g.fillStyle=grad;g.fillRect(0,0,128,128);
-    this.shadow=new T.Mesh(new T.PlaneGeometry(5.9,2.95),new T.MeshBasicMaterial({map:new T.CanvasTexture(source),transparent:true,depthWrite:false}));
-    this.shadow.rotation.x=-Math.PI/2;this.shadow.position.set(-.07,-.005,0);this.shadow.renderOrder=-2;this.scene.add(this.shadow);
+
   }
   resize(){
     const w=this.canvas.clientWidth,h=this.canvas.clientHeight;if(!w||!h)return;
     // Match high-density screens while bounding the drawing buffer on large displays.
-    const ratio=Math.min(devicePixelRatio||1,3,Math.sqrt(4800000/(w*h)));
+    const moving=document.body.dataset.state==='film';
+    const ratio=Math.min(Math.max(devicePixelRatio||1,moving?1:1.65),3,Math.sqrt((moving?2400000:4800000)/(w*h)));
     if(w===this.viewportWidth&&h===this.viewportHeight&&ratio===this.renderer.getPixelRatio())return;
     this.viewportWidth=w;this.viewportHeight=h;
     this.renderer.setPixelRatio(ratio);
@@ -88,59 +60,11 @@ export class VehicleView {
     this.dirty=true;
   }
   projection(){
-    const h=this.span/2;this.camera.left=-h*this.aspect;this.camera.right=h*this.aspect;
-    this.camera.top=h;this.camera.bottom=-h;this.camera.updateProjectionMatrix();
-  }
-  async loadOverview(){
-    const bytes=await assetBytes('assets/overview.glb',this.catalog.revision+'-body2');
-    const {scene}=await new GLTFLoader().parseAsync(bytes,'assets/');
-    finishStudioMaterials(scene);
-    this.root=scene;this.scene.add(scene);
-    scene.traverse(o=>{
-      const id=o.userData.seId;
-      if(!id)return;
-      this.items.set(id,{ob:o,rest:o.position.clone(),offset:vec(this.records.get(id).offset)});
-      if(id===this.catalog.root)return;
-      const batch=new T.Group();
-      batch.add(...o.children.slice());o.add(batch);
-      batch.traverse(m=>{
-        if(!m.isMesh)return;
-        if(!m.geometry.hasAttribute('normal')){
-          m.geometry.computeVertexNormals();
-          m.material.flatShading=false;
-          m.material.needsUpdate=true;
-        }
-        m.userData.pickId=id;m.userData.baseMaterial=m.material;
-      });
-      this.proxies.set(id,batch);
-    });
-    scene.updateMatrixWorld(true);
-  }
-  // The driving set borrows the same rest transforms without replacing the exploded assembly.
-  async readAssembly(bytes){
-    const {scene}=await new GLTFLoader().parseAsync(bytes,'assets/');
-    finishStudioMaterials(scene);
-    scene.updateMatrixWorld(true);
-    const items=new Map(),leafMeshes=new Map();
-    scene.traverse(o=>{
-      const id=o.userData.seId;if(!id)return;
-      const data=this.records.get(id);if(!data)throw new Error('未知装配对象 '+id);
-      items.set(id,{ob:o,rest:o.position.clone(),offset:vec(data.offset)});
-      if(data.type==='part'){
-        const meshes=[];o.traverse(m=>{if(m.isMesh){m.userData.pickId=id;m.userData.baseMaterial=m.material;meshes.push(m);}});
-        if(meshes.length)leafMeshes.set(id,meshes);
-      }
-    });
-    if(items.size!==this.records.size)throw new Error('模型与装配清单版本不一致');
-    return {root:scene,items,leafMeshes,records:this.records,descendant:this.descendant};
-  }
-  async loadDetail(){
-    const bytes=await assetBytes(this.catalog.modelFile,this.catalog.revision);
-    const {root,items,leafMeshes}=await this.readAssembly(bytes);
-    if(this.root)this.scene.remove(this.root);
-    this.root=root;this.items=items;this.leafMeshes=leafMeshes;this.scene.add(root);
-    for(const [domain,batch] of this.proxies)this.items.get(domain).ob.add(batch);
-    this.dirty=true;
+    const d=this.camera.position.distanceTo(this.controls.target);
+    this.camera.aspect=this.aspect||1;
+    this.camera.near=Math.max(.00004,d*.006);
+    this.camera.far=Math.max(10,d*5);
+    this.camera.updateProjectionMatrix();
   }
   domain(id){let n=this.records.get(id);while(n.parent&&n.parent!==this.catalog.root)n=this.records.get(n.parent);return n.id;}
   descendant(id,ancestor){
@@ -165,27 +89,24 @@ export class VehicleView {
     if(!variant){mesh.material=base;return;}
     const k=base.uuid+'|'+variant;
     if(!this.variants.has(k)){
-      const m=base.clone();
-      if(variant==='active'){
-        if(m.color)m.color.lerp(new T.Color(0xf7753b),.52);
-        if(m.emissive){m.emissive.setHex(0x6b2410);m.emissiveIntensity=.32;}
-      }else{
-        if(m.color)m.color.lerp(new T.Color(0xa6b3ad),.50);
-        m.metalness=.12;m.roughness=.75;
-      }
+      const active=variant==='active';
+      const m=finishVariant(base,{signalLevel:{value:active ? .69 : 0},context:{value:active?0:1}});
       this.variants.set(k,m);
     }
     mesh.material=this.variants.get(k);
   }
   setView(spec,pose=null,instant=false){
     const previous=this.scope;
-    this.scope=spec;this.move=null;this.cameraTween=null;
+    this.scope=spec;this.preset=spec.shot||'hero';this.updateCameraKeys();this.move=null;this.cameraTween=null;
     const roots=new Set(spec.include),allow=id=>{for(const a of roots)if(this.descendant(id,a))return true;return false;};
-    const proxies=spec.overview&&this.proxies.size>0;
+    this.bank.setScope(spec);
+    const exterior=spec.overview&&spec.fraction===0&&!spec.highlight&&!(spec.shot in deckCameras);
+    const fine=spec.explode&&this.descendant(spec.explode,'computer');
     this.picks=[];
     for(const [id,meshes] of this.leafMeshes){
-      const vis=!proxies&&allow(id);
+      const show=spec.shot in deckCameras?this.bank.deck.has(id):allow(id);
       for(const m of meshes){
+        const vis=show&&(!exterior||m.userData.exterior)&&(!m.userData.micro||fine);
         m.visible=vis;
         if(vis){
           this.styleMesh(m,spec.highlight?(this.descendant(id,spec.highlight)?'active':'context'):'');
@@ -193,17 +114,23 @@ export class VehicleView {
         }
       }
     }
-    for(const [id,b] of this.proxies){
-      b.visible=proxies;if(!proxies)continue;
-      for(const m of b.children){this.styleMesh(m,spec.highlight?(spec.highlight===id?'active':'context'):'');this.picks.push(m);}
-    }
-    this.shadow.visible=spec.overview&&spec.fraction<.02&&!spec.highlight;
     const moves=[];
     for(const [id,{ob,rest,offset}] of this.items){
-      const target=rest.clone();
-      if(spec.explode&&this.records.get(id).parent===spec.explode)target.addScaledVector(offset,spec.fraction);
-      if(ob.position.distanceToSquared(target)>1e-17){
-        moves.push({ob,start:ob.position.clone(),end:target});ob.position.copy(target);
+      const target=rest.clone(),rotation=new T.Quaternion();
+      if(spec.shot==='twin'){
+        // Recreate the open, rotated PCB comparison at frame 96 of the Blender HW4 scene.
+        const board={apboard:'ape',mcu:'ice',[plate]:'sink'}[id];
+        if(board&&board!=='sink'){
+          const origins=this.bank.data.boards,ape=board==='ape';
+          rotation.setFromAxisAngle(new T.Vector3(0,1,0),T.MathUtils.degToRad(ape?-29:98));
+          const arm=vec(this.bank.data.anchors[id]).sub(vec(origins[board]));
+          const shift=vec(origins.sink).sub(vec(origins[board]));shift.x+=ape?-.269:.269;
+          target.add(shift).add(arm.clone().applyQuaternion(rotation)).sub(arm);
+        }
+      }else if(spec.explode&&this.records.get(id).parent===spec.explode)target.addScaledVector(offset,spec.fraction);
+      if(ob.position.distanceToSquared(target)>1e-17||ob.quaternion.angleTo(rotation)>.000001){
+        moves.push({ob,start:ob.position.clone(),end:target,q0:ob.quaternion.clone(),q1:rotation});
+        ob.position.copy(target);ob.quaternion.copy(rotation);
       }
     }
     this.scene.updateMatrixWorld(true);
@@ -211,7 +138,7 @@ export class VehicleView {
     const direction=spec.direction&&!retainOrbit?vec(spec.direction).normalize():spec.defaultDirection?front:null;
     const goal=pose||this.targetPose(spec.focus||null,direction);
     if(!instant&&!reduced){
-      for(const m of moves)m.ob.position.copy(m.start);
+      for(const m of moves){m.ob.position.copy(m.start);m.ob.quaternion.copy(m.q0);}
       this.move={start:performance.now(),items:moves};
     }
     this.fly(goal,instant||reduced);this.updatePins(spec.labels,spec.highlight);
@@ -221,12 +148,34 @@ export class VehicleView {
     const b=new T.Box3();
     for(const m of this.picks){
       const key=m.userData.pickId;if(focus&&!this.descendant(key,focus))continue;
-      if(!m.geometry.boundingBox)m.geometry.computeBoundingBox();
-      b.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld));
+      const object=m.isInstancedMesh?m:m.geometry;
+      if(!object.boundingBox)object.computeBoundingBox();
+      b.union(object.boundingBox.clone().applyMatrix4(m.matrixWorld));
     }
     return b.isEmpty()?null:b;
   }
+  updateCameraKeys(){
+    document.querySelectorAll('[data-pose]').forEach(b=>b.setAttribute('aria-pressed',String(this.preset===b.dataset.pose)));
+  }
+  studioPose(name='hero'){
+    if(name==='twin'){
+      const center=vec(this.bank.data.boards.sink);center.y-=.002;
+      return {center:center.toArray(),dir:vec([.85,.652,1.35]).normalize().toArray(),distance:8.1,span:Math.max(.90/this.aspect,.465)};
+    }
+    if(name in deckCameras){
+      const [eye,center,focal]=deckCameras[name],dir=vec(eye).sub(vec(center));
+      const distance=dir.length(),width=36*distance/focal;
+      return {center,dir:dir.normalize().toArray(),distance,span:Math.max(width/this.aspect,width/1.92)};
+    }
+    const [position,axis,lens,sensor]=this.bank.data.cameras[name];
+    const eye=vec(position),dir=vec(axis).normalize();
+    const depth={wheel:3.54,lamp:2.05,taildetail:3.09}[name]??eye.clone().sub(vec(this.bank.data.anchors[this.catalog.root])).dot(dir);
+    const center=eye.addScaledVector(dir,-depth),width=depth*sensor/lens;
+    const span=name==='hero'?Math.max(width*.877/this.aspect,width/2.45):Math.max(width/this.aspect,width/1.94);
+    return {center:center.toArray(),dir:dir.toArray(),distance:depth,span};
+  }
   targetPose(focus,direction){
+    if(this.scope.shot==='twin'||(this.scope.overview&&!this.scope.fraction&&!this.scope.highlight))return this.studioPose(this.preset);
     const b=this.bounds(focus)||this.bounds(null);if(!b)return this.snapshot();
     const frame=this.scope.frameBounds;
     if(frame){b.expandByPoint(vec(frame.min));b.expandByPoint(vec(frame.max));}
@@ -240,14 +189,21 @@ export class VehicleView {
     if(focus&&!this.scope.overview){
       const total=this.bounds(null);if(total)span=Math.max(span,Math.min(.32,total.getSize(new T.Vector3()).length()*.16));
     }
-    return {center:center.toArray(),dir:dir.toArray(),distance:Math.max(size.length()*1.70,.09),span:Math.max(span,.003)};
+    const distance=Math.max(size.length()*2.45,.075);
+    // Fit the nearest corners in perspective, including long, inclined tie rods and chip layers.
+    let edge=0;
+    for(const i of [-1,1])for(const j of [-1,1])for(const k of [-1,1]){
+      const q=new T.Vector3(i*size.x,j*size.y,k*size.z).multiplyScalar(.5);
+      edge=Math.max(edge,Math.max(Math.abs(q.dot(right))/this.aspect,Math.abs(q.dot(up)))*distance/(distance-q.dot(dir)));
+    }
+    return {center:center.toArray(),dir:dir.toArray(),distance,span:Math.max(span,edge*2.13,.003)};
   }
   snapshot(){
     const d=this.camera.position.clone().sub(this.controls.target);
     return {center:this.controls.target.toArray(),dir:d.clone().normalize().toArray(),distance:d.length(),span:this.span/this.camera.zoom};
   }
   accommodateOverlay(previous,next){
-    if(!previous||!next||!this.camera.isOrthographicCamera)return;
+    if(!previous||!next)return;
     const right=vec([1,0,0]).applyQuaternion(this.camera.quaternion);
     const up=vec([0,1,0]).applyQuaternion(this.camera.quaternion),target=this.controls.target;
     const extent=box=>{
@@ -261,7 +217,8 @@ export class VehicleView {
   }
   setPose(p){
     this.controls.target.fromArray(p.center);this.camera.position.copy(this.controls.target).addScaledVector(vec(p.dir),p.distance);
-    this.span=p.span;this.camera.zoom=1;this.projection();this.controls.update();this.dirty=true;
+    this.span=p.span;this.camera.zoom=1;
+    this.camera.fov=T.MathUtils.radToDeg(2*Math.atan(.5*p.span/p.distance));this.projection();this.controls.update();this.dirty=true;
   }
   fly(goal,instant){
     if(instant){this.setPose(goal);this.cameraTween=null;}
@@ -334,7 +291,7 @@ export class VehicleView {
     }
     if(this.move){
       const u=Math.min(1,(now-this.move.start)/410);
-      for(const m of this.move.items)m.ob.position.lerpVectors(m.start,m.end,easing(u));
+      for(const m of this.move.items){m.ob.position.lerpVectors(m.start,m.end,easing(u));m.ob.quaternion.slerpQuaternions(m.q0,m.q1,easing(u));}
       this.dirty=true;if(u===1)this.move=null;
     }
     if(this.cameraTween){

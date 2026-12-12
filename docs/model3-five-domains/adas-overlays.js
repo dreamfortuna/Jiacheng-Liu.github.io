@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {finishVariant} from './studio.js';
 import {evaluateLab} from './adas-lab.js';
 
 const V = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
@@ -150,11 +151,7 @@ export class AdasOverlays {
     if(this.memo.has(id))return this.memo.get(id).clone();
     const item=this.view.items.get(id);
     if(!item)throw new Error('讲解图层无法定位装配 '+id);
-    const p=V();
-    for(let o=item.ob;o;o=o.parent){
-      const rest=this.view.items.get(o.userData.seId)?.rest;
-      p.multiply(o.scale).applyQuaternion(o.quaternion).add(rest||o.position);
-    }
+    const p=V(...this.view.bank.data.anchors[id]);
     this.memo.set(id,p);return p.clone();
   }
   part(owner,label){
@@ -163,43 +160,22 @@ export class AdasOverlays {
   }
   exterior(road=false,solid=false){
     if(!this.view.leafMeshes)return;
-    const mats=new Map(),roots=['outer','glass','closures'];
-    if(road)roots.push('lf','rf','lr','rr','wheels');
-    const palette={ghost:[0x899fa4,.24],paint:[0x567480,.76],glass:[0x24454e,.61],tyre:[0x222d32,.84],rim:[0x74888e,.74],
-      trim:[0x33464c,.67],headlamp:[0xe9f2e2,.91],taillamp:[0x9d3733,.83]};
+    const mats=new Map(),local=new T.Matrix4();
     for(const [id,meshes] of this.view.leafMeshes){
-      const root=roots.find(k=>this.view.descendant(id,k));
-      if(!root)continue;
-      const label=this.view.records.get(id)?.label||'';
-      let key='ghost';
-      if(road){
-        if(/铰链|内板|内饰|调节执行器|内侧、底部|电路板|连接器/.test(label))continue;
-        if(root==='wheels'){
-          if(label==='轮胎')key='tyre';
-          else if(label==='轮辋与轮辐饰面')key='rim';
-          else continue;
-        }else if(['lf','rf','lr','rr'].includes(root)){
-          if(!/光导|外透镜/.test(label))continue;
-          key=['lf','rf'].includes(root)?'headlamp':'taillamp';
-        }else if(/密封|饰条|下进气口|扩散板|把手/.test(label))key='trim';
-        else if(root==='glass'||/侧窗玻璃|镜片/.test(label))key='glass';
-        else key='paint';
-      }
-        if(!solid&&!mats.has(key)){
-        const [color,opacity]=palette[key];
-        mats.set(key,new T.MeshStandardMaterial({color,metalness:.20,roughness:.57,
-          transparent:true,opacity,depthWrite:false,side:T.FrontSide}));
-      }
-      // Borrow the model's original triangles. Only the context material belongs to this unpickable layer.
+      const label=this.view.records.get(id).label;
+      const wheel=this.view.descendant(id,'wheels');
       for(const source of meshes){
-          const ob=new T.Mesh(source.geometry,solid?source.userData.baseMaterial:mats.get(key)),chain=[];
-        for(let ancestor=source;ancestor;ancestor=ancestor.parent)chain.unshift(ancestor);
-        for(const ancestor of chain){
-          const rest=this.view.items.get(ancestor.userData.seId)?.rest||ancestor.position;
-          ob.matrix.multiply(new T.Matrix4().compose(rest,ancestor.quaternion,ancestor.scale));
+        const {baseMaterial,exterior}=source.userData;
+        if(!exterior)continue;
+        if(!road&&![1,2,3,4,9].includes(baseMaterial.userData.studioMode))continue;
+        if(!solid&&!mats.has(baseMaterial)){
+          mats.set(baseMaterial,finishVariant(baseMaterial,{xray:{value:road?0:1}},road?.84:.31));
         }
-        ob.name='自车 · '+label;ob.matrixAutoUpdate=false;ob.renderOrder=['tyre','rim'].includes(key)?-3:key==='glass'?-1:-2;
-          ob.userData.borrowedGeometry=true;ob.userData.borrowedMaterial=solid;ob.userData.sourcePart=id;ob.userData.layerKind='vehicle-context';
+        const ob=new T.Mesh(source.geometry,solid?baseMaterial:mats.get(baseMaterial));
+        const rest=source.position.clone().add(V(...this.view.bank.data.anchors[id]));
+        ob.matrix.copy(local.compose(rest,source.quaternion,source.scale));
+        ob.name='自车 · '+label;ob.matrixAutoUpdate=false;ob.renderOrder=wheel?-3:-2;
+        Object.assign(ob.userData,{borrowedGeometry:true,borrowedMaterial:solid,sourcePart:id,layerKind:'vehicle-context'});
         this.group.add(ob);
       }
     }

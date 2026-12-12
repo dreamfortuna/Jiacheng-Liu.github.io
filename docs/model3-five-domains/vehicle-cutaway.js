@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {finishVariant} from './studio.js';
 import {films,names,palette,transit,packetPosition} from './film-lessons.js';
 
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -21,17 +22,21 @@ export class VehicleCutaway{
     this.scene.add(new T.HemisphereLight(0xf5ffff,0x7495af,2.1));
     const light=new T.DirectionalLight(0xffffff,2.5);light.position.set(-1,4,2);this.scene.add(light);
     this.camera=new T.OrthographicCamera(-3,3,2,-2,.01,40);
-    const shell=new T.MeshBasicMaterial({color:0x89c0dd,opacity:.116,transparent:true,depthWrite:false});
-    const skins=[];
+    const finishes=new Map();
+    this.skin=new T.Group();this.scene.add(this.skin);
     for(const [id,meshes] of view.leafMeshes){
-      if(!['outer','glass','closures'].some(k=>view.descendant(id,k)))continue;
-      const record=view.records.get(id);
-      if(/铰链|内板|内饰|密封/.test(record.label))continue;
-      for(const mesh of meshes)skins.push({mesh,rank:size(record)});
-    }
-    for(const {mesh} of skins.sort((a,b)=>b.rank-a.rank).slice(0,38)){
-      const ghost=new T.Mesh(mesh.geometry,shell);ghost.matrix.copy(this.restMatrix(mesh));
-      ghost.matrixAutoUpdate=false;ghost.renderOrder=-2;this.scene.add(ghost);
+      if(!['outer','glass','closures','lights','seats','dash'].some(k=>view.descendant(id,k)))continue;
+      if(/铰链|内板|内饰|密封/.test(view.records.get(id).label))continue;
+      for(const mesh of meshes){
+        const src=mesh.userData.baseMaterial,mode=src.userData.studioMode;
+        if(![1,2,3,4,7,8,9,10,12].includes(mode))continue;
+        if(!finishes.has(src)){
+          const m=finishVariant(src,{xray:{value:1},expose:{value:.1},macro:{value:0}},mode===10?.16:.38);
+          m.side=T.FrontSide;finishes.set(src,m);
+        }
+        const ghost=new T.Mesh(mesh.geometry,finishes.get(src));ghost.matrix.copy(this.restMatrix(mesh));
+        ghost.matrixAutoUpdate=false;ghost.renderOrder=-2;this.skin.add(ghost);
+      }
     }
     this.parts=new Map();this.pathGroup=new T.Group();this.scene.add(this.pathGroup);
     this.dotGeometry=new T.SphereGeometry(.034,12,8);
@@ -79,27 +84,33 @@ export class VehicleCutaway{
     this.inspector(id==='epas'?'rackassy':id);
   }
   restMatrix(mesh){
-    const chain=[];for(let p=mesh;p;p=p.parent)chain.unshift(p);
-    const out=new T.Matrix4(),local=new T.Matrix4();
-    for(const p of chain)out.multiply(local.compose(this.view.items.get(p.userData.seId)?.rest||p.position,p.quaternion,p.scale));
-    return out;
+    const origin=v(...this.view.bank.data.anchors[mesh.userData.pickId]).add(mesh.position);
+    return new T.Matrix4().compose(origin,mesh.quaternion,mesh.scale);
   }
   part(id){
     if(this.parts.has(id))return this.parts.get(id);
     const point=this.builder.at(id),group=new T.Group(),choices=[];
-    const material=new T.MeshStandardMaterial({color:0x9daebc,metalness:.22,roughness:.55});
-    if(['wheelFL','wheelFR','wheelRL','discFL','pack','rearmotor','reargear','pump1'].includes(id)){
-      material.transparent=true;material.opacity=id==='pack'?.30:.24;material.depthWrite=false;
-    }
+    const layer=['wheelFL','wheelFR','wheelRL','discFL','pack','rearmotor','reargear','pump1'].includes(id);
+    const opacity=layer?(id==='pack'?.26:id.startsWith('wheel')?.56:.36):1;
+    const defs={signalTint:{value:new T.Color()},signalLevel:{value:0},expose:{value:.92},macro:{value:0}};
+    const finishes=new Map();
     for(const [key,meshes] of this.view.leafMeshes){
       if(!this.view.descendant(key,id))continue;
       if(key!==id&&[rotor,rackRod,padA,padB,gear,impeller,encoder,pedalArm,pedalFace].includes(key))continue;
       const r=this.view.records.get(key);
-      for(const mesh of meshes)choices.push({mesh,rank:size(r)});
+      for(const mesh of meshes)if(!mesh.userData.micro)choices.push({mesh,rank:size(r)});
     }
     const offset=new T.Matrix4().makeTranslation(-point.x,-point.y,-point.z);
-    for(const {mesh} of choices.sort((a,b)=>b.rank-a.rank).slice(0,10)){
-      const copy=new T.Mesh(mesh.geometry,material);
+    // Keep authored materials and all controller faces. The pack is contextual in the road lessons.
+    const visible=id==='pack'?choices.sort((a,b)=>b.rank-a.rank).slice(0,12):choices;
+    for(const {mesh} of visible){
+      const src=mesh.userData.baseMaterial;
+      if(!finishes.has(src)){
+        const m=finishVariant(src,defs,opacity);
+        if(layer)m.side=T.FrontSide;
+        finishes.set(src,m);
+      }
+      const copy=new T.Mesh(mesh.geometry,finishes.get(src));
       copy.userData.cutPart=id;
       copy.matrix.multiplyMatrices(offset,this.restMatrix(mesh));copy.matrixAutoUpdate=false;group.add(copy);
     }
@@ -111,7 +122,7 @@ export class VehicleCutaway{
       if(id===impeller){stripe.rotation.z=Math.PI/2;stripe.position.set(0,r/2,0);}
       group.add(stripe);
     }
-    const part={point,group,material};this.parts.set(id,part);return part;
+    const part={point,group,defs,finishes};this.parts.set(id,part);return part;
   }
   configure(key){
     this.key=key;const {labels,paths}=films[key];this.labels.replaceChildren();
@@ -131,7 +142,7 @@ export class VehicleCutaway{
       }
       const path=new T.CatmullRomCurve3(lifted);
       const mat=new T.MeshBasicMaterial({color:palette[kind],transparent:true,opacity:.2,depthWrite:false,depthTest:false});
-      const line=new T.Mesh(new T.TubeGeometry(path,48,.017,6,false),mat);line.renderOrder=5;
+      const line=new T.Mesh(new T.TubeGeometry(path,48,key==='drive'?.009:.013,6,false),mat);line.renderOrder=5;
       const dot=new T.Mesh(this.dotGeometry,this.dotMaterial);dot.renderOrder=8;
       this.pathGroup.add(line,dot);return {path,mat,dot,kind,clock,via};
     });
@@ -144,7 +155,7 @@ export class VehicleCutaway{
     this.visible=Array.from(ids,id=>[id,this.part(id)]);
     this.pickMeshes=this.visible.flatMap(([,part])=>part.group.children.filter(mesh=>mesh.userData.cutPart));
     for(const [,p] of this.visible){
-      p.group.visible=true;p.group.position.copy(p.point);p.group.rotation.set(0,0,0);p.material.color.setHex(0xa2bece);
+      p.group.visible=true;p.group.position.copy(p.point);p.group.rotation.set(0,0,0);p.defs.signalLevel.value=0;
     }
     this.tags=labels.map(id=>{
       const g=svg('g',{'data-inspect':id,role:'button',tabindex:0,'aria-label':'拆解'+names[id]});
@@ -201,16 +212,21 @@ export class VehicleCutaway{
     for(const [id,p] of this.visible){
       if(id==='apboard'&&a.computing)active.set(id,palette.compute);
       if(id==='hcu'&&a.brakeReceived&&a.accel<-.06)active.set(id,palette.braking);
-      const tint=active.get(id);p.material.color.setHex(tint||0x7794a6);
-      if(id==='pack')p.material.opacity=this.key==='drive'?.075:.30;
-      if(id==='wheelFL'||id==='wheelFR')p.group.rotation.y=a.steer;
+      const tint=active.get(id);
+      p.defs.signalTint.value.setHex(tint||0x83bfdf);
+      p.defs.signalLevel.value=tint ? (id.startsWith('wheel')?.58:.84) : .19;
+      if(id==='pack')for(const m of p.finishes.values())m.uniforms.visibility.value=this.key==='drive'?.095:.30;
+      if(id==='wheelFL'||id==='wheelFR'||id==='discFL'){
+        p.group.rotation.set(0,a.steer,-(a.wheelAngle??a.s/.334),'YXZ');
+      }
+      if(id==='calFL')p.group.rotation.y=a.steer;
       if(id===rackRod)p.group.position.z=p.point.z+a.steer*.8;
       if(id===padA||id===padB){
         const gap=this.part('discFL').point.z-p.point.z;
         p.group.position.z=p.point.z+Math.sign(gap)*Math.min(Math.abs(gap),Math.max(0,-a.accel)*.006);
       }
       if(id===rotor)p.group.rotation.z=-a.motorAngle;
-      if([gear,'discFL','rearLshaft','wheelRL',encoder].includes(id))p.group.rotation.z=-(a.wheelAngle??a.s/.334);
+      if([gear,'rearLshaft','wheelRL',encoder].includes(id))p.group.rotation.z=-(a.wheelAngle??a.s/.334);
       if(id===impeller)p.group.rotation.x=a.pumpAngle;
       if(id===pedalArm||id===pedalFace){
         const pivot=this.part(pedalArm).point,angle=.18*(a.driverPedal||0);
@@ -218,8 +234,8 @@ export class VehicleCutaway{
         p.group.rotation.z=angle;
       }
       if(id==='rearinv'&&a.course==='drive'){
-        p.material.emissive.setHex(0xffa72f);p.material.emissiveIntensity=a.amp/146;
-      }else{p.material.emissive.setHex(0);}
+        p.defs.signalTint.value.setHex(0xffa72f);p.defs.signalLevel.value=Math.min(1,a.amp/146+.14);
+      }
     }
     for(const tag of this.tags){
       tag.dot.setAttribute('fill',active.has(tag.id)?'#'+active.get(tag.id).toString(16).padStart(6,'0'):'#829bac');

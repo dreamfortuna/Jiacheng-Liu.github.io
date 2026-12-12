@@ -272,3 +272,19 @@ body[data-state=film] #modelSpace #viewport{background:#0d1826}
  #modelSpace #film-case-meters b{font-size:17px}
  #modelSpace #film-caption{font-size:15px}
 }
+#modelSpace .camera-set{position:absolute;z-index:2;left:18px;top:13px;display:inline-flex;gap:2px;border:1px solid #ffffff29;border-radius:7px;padding:3px;background:#0c141fea;pointer-events:auto;box-shadow:0 3px 16px #03070b22}
+#modelSpace .camera-set[hidden]{display:none}
+#modelSpace .camera-set button{padding:5px 12px;background:transparent;border:0;border-radius:4px;font:500 13px/1.3 var(--font,system-ui);color:#d7e2f0;cursor:pointer}
+#modelSpace .camera-set button:hover{background:#2d394a}
+#modelSpace .camera-set button[aria-pressed=true]{background:#384556;color:white;box-shadow:inset 0 -2px #ff6250}
+#modelSpace #film-inset{top:59px}
+#modelSpace .camera-set button:focus-visible{outline:2px solid #60e2ed;outline-offset:1px}
+@media(max-width:960px){
+ #modelSpace .camera-set{top:6px;left:10px;padding:2px}
+ #modelSpace .camera-set button{font-size:12px;padding:5px 10px}
+ #modelSpace #film-inset{top:42px}
+}
+@media(max-width:600px){
+ #modelSpace #studio-camera{max-width:calc(100% - 57px);overflow:auto;scrollbar-width:none;gap:0}
+ #modelSpace #studio-camera button{white-space:nowrap;padding:7px clamp(6px,2.43vw,13px)}
+}

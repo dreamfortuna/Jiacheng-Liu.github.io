@@ -377,7 +377,7 @@ function setCard(k){
   all('.boardhot').forEach(el=>el.remove());
   select('#pairShot').src=pics[k];
   select('#pairLegend').textContent={twin:'器件面 · 双板对照',ape:'驾驶辅助计算板 · APE',ice:'信息娱乐板 · MCU'}[k];
-  select('#pairModel').href='./?node='+({twin:'computer',ape:'apboard',ice:'mcu'})[k];
+  select('#pairModel').href='./?node='+({twin:'computer&shot=twin',ape:'apboard&assembled=1',ice:'mcu&assembled=1'})[k];
   select('#pairShot').alt=pairCopy[k][0];
   select('#pairOriginal').href='media/'+k+'.webp';
   const spots=k==='twin'?[['ape','01','查看智驾板',24,40],['sink','02','查看冷板',50,48],['ice','03','查看座舱板',76,62]]:

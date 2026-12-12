@@ -1,10 +1,20 @@
 import {VehicleView} from './viewer.js';
+import {openStudio,skateboard,deckCameras,plate} from './studio.js';
 import {assetBytes} from './packed.js';
 import {routes,topics,topicGroups} from './curriculum.js';
 import {AdasLab,labDefaults} from './adas-lab.js';
 import {AdasOverlays,overlayScope,overlayLegend} from './adas-overlays.js';
 import {CutinFilm} from './cutin-film.js';
 
+const assemblyShots={
+  hero:['整车','点击车身展开五大功能域，逐级查看总成、零件与接口。'],
+  lamp:['前灯','前照灯外透镜下方依次可见光导、投射透镜与反射器。'],
+  wheel:['车轮','轮辐内侧为制动盘与制动钳。点选轮胎或轮辋可拆开右前轮。'],
+  tail:['车尾','观察后风挡、行李厢盖与左右后组合灯之间的装配边界。'],
+  chassis:['底盘','高压动力电池位于两轴之间。点选电池、电驱、悬架或车轮进入对应总成。'],
+  axle:['前桥','前电驱通过两根半轴向轮端传递扭矩。'],
+  ports:['接口','前逆变器与驱动电机相连，橙色线束提供高压电能。']
+};
 const el=id=>document.getElementById(id);
 const make=(tag,text='',cls='')=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
 const colors={ap:'#bc5839',cab:'#588396',lv:'#ba8952',net:'#579286',hv:'#bd7935',ch:'#526e80',th:'#5d929a',body:'#7f8081'};
@@ -14,29 +24,14 @@ const normalize=s=>s.toLocaleLowerCase().replace(/[\s()（）·-]/g,'');
 let model,notes,core,nodes,lessons,view,lab,overlays,ready=false,treeHistory=[],mode='tree',resumePoint=null,caseBookmark=null;
 let state={kind:'tree',id:'HIGHLAND',fraction:0};
 let lessonMenu=false,query='',labelsOn=true;
-let detailReady=false, detailLoad=null, navigation=0, playing=false, timer=0;
-let film=null,filmSource,filmLoad,overviewLoad,initializing,routeTicket=0;
-const drivingBytes=()=>assetBytes('assets/driving.glb','1','assets/highland.glb');
+let navigation=0,playing=false,timer=0;
+let film=null,initializing,routeTicket=0;
 function routeChanged(){
   const isCase=(state.course||state.lesson)===model.caseStudy.id;
-  const query=state.kind==='tree'?(state.id===model.root&&!state.fraction?'view=tree':'node='+encodeURIComponent(state.id)+(state.fraction?'':'&assembled=1')):
+  const query=state.kind==='tree'?(state.id===model.root&&!state.fraction?'view=tree':'node='+encodeURIComponent(state.id)+(state.fraction?'':'&assembled=1'))+(state.shot?'&shot='+state.shot:''):
     (isCase?'case=cutin':'lesson='+encodeURIComponent(state.course||state.lesson))+
     (state.kind==='lesson'?'&'+(isCase?'stage':'step')+'='+(state.step+1):'');
   document.dispatchEvent(new CustomEvent('model-view',{detail:{tab:mode,query,title:el('heading').textContent}}));
-}
-function loadFor(next,overview){
-  if(next.kind==='film'){
-    if(filmSource)return;
-    if(detailReady){filmSource=view;return;}
-    return filmLoad??=drivingBytes().then(bytes=>view.readAssembly(bytes)).then(source=>{filmSource=source;}).finally(()=>{filmLoad=null;});
-  }
-  if(detailReady)return;
-  if(detailLoad)return detailLoad;
-  if(overview){
-    if(view.root)return;
-    return overviewLoad??=view.loadOverview().finally(()=>{overviewLoad=null;});
-  }
-  return detailLoad=Promise.resolve(overviewLoad).then(()=>view.loadDetail()).then(()=>{detailReady=true;}).finally(()=>{detailLoad=null;});
 }
 const evidenceNames={oem:'Tesla 公开资料',principle:'通用工程原理',example:'教学示例'};
 const isCore=()=>state.kind==='lesson'&&lessons.get(state.lesson)?.core===true;
@@ -64,7 +59,7 @@ function transition(next,options={}){
   const progress=el('progress');
   progress.classList.remove('error');progress.querySelector('.retry')?.remove();
   const overview=next.kind==='tree'&&next.id===model.root||next.kind==='lesson'&&next.lesson==='overview';
-  const load=loadFor(next,overview);
+  const load=view.bank.ensure(next);
   if(load){
     view.film?.pause();
     document.body.dataset.catalog='false';
@@ -169,7 +164,7 @@ function resume(){
 function changeOpen(fraction){
   if(state.kind!=='tree'||!nodes.get(state.id).children.length)return;
   const n=Math.max(0,Math.min(1,fraction));
-  transition({...state,fraction:n},{push:Math.abs(state.fraction-n)>.98});
+  transition({...state,shot:null,fraction:n},{push:Math.abs(state.fraction-n)>.98});
 }
 function pick(id){
   if(!ready||state.kind==='film')return;
@@ -189,6 +184,17 @@ function pick(id){
   }
   const record=nodes.get(state.id);
   if(!record.children.length)return;
+  if(state.shot==='twin'){
+    enter(['apboard','mcu',plate].find(root=>view.descendant(id,root))||id);return;
+  }
+  if(state.shot in deckCameras){
+    const branch=trail(id).reverse().find(n=>skateboard.includes(n.id)||['frontdu','reardu','frontinv','rearinv','frontmotor','rearmotor','wheelFR','wheelFL','wheelRR','wheelRL','frontcarrier'].includes(n.id));
+    enter(branch?.id||id);return;
+  }
+  if(['lamp','wheel','tail'].includes(state.shot)){
+    const assembly=trail(id).reverse().find(n=>['lf','rf','lr','rr','wheelFR','wheelFL','wheelRR','wheelRL','brFR','brRR','brFL','brRL','closures','glass','outer'].includes(n.id));
+    if(assembly){enter(assembly.id);return;}
+  }
   if(state.fraction<.03){changeOpen(1);return;}
   const child=trail(id).find(n=>n.parent===state.id);if(child)enter(child.id);
 }
@@ -202,10 +208,15 @@ function viewSpec(defaultDirection){
       labels:[{id:step.id,label:(state.step+1)+' · '+step.label}]};
   }
   const n=nodes.get(state.id),overview=n.id===model.root;
+  if(state.shot==='twin')return {
+    include:['apboard',plate,'mcu'],shot:'twin',overview:false,explode:'computer',fraction:1,defaultDirection,
+    labels:[{id:'apboard',label:'智驾计算板'},{id:plate,label:'液冷板'},{id:'mcu',label:'信息娱乐板'}]
+  };
   const ids=state.fraction>.24?n.children:[];
-  return {include:[n.id],overview,explode:n.id,fraction:state.fraction,defaultDirection,
-    direction:n.electronics?.view,
-    labels:ids.length<=12?ids.map(id=>({id,label:nodes.get(id).label})):[]};
+  return {include:state.shot in deckCameras?skateboard:[n.id],shot:state.shot,overview,explode:n.id,fraction:state.fraction,defaultDirection,
+    direction:n.id==='computer'?[1,.24,.15]:state.fraction&&/^ape-soc-[ab]$/.test(n.id)?[.67,.33,1]:n.electronics?.view,
+    labels:n.id==='computer'?ids.filter(id=>['mcu','apboard','housing','computer_if'].includes(id)).map(id=>({id,label:({mcu:'信息娱乐板',apboard:'智驾计算板',housing:'机箱与冷板',computer_if:'接口总成'})[id]})):
+      ids.length<=12?ids.map(id=>({id,label:nodes.get(id).label})):[]};
 }
 function row(id,text,action,{idx='',sub='',tail='',active=false,domain='',key=''}={}){
   const b=button('',action,'nav-row'+(active?' active':''));b.dataset.target=key||id;
@@ -365,6 +376,19 @@ function detail(){
     }));
     return;
   }
+  if(base&&state.shot){
+    const [name,copy]=assemblyShots[state.shot];
+    el('detail-title').textContent=name;el('detail-copy').textContent=copy;
+    el('view-mode').textContent=state.shot in deckCameras?'底盘视图':'外观视图';
+  }
+  if(record.id==='computer'){
+    const twin=state.shot==='twin';
+    if(twin){
+      el('detail-title').textContent='双板与冷板';el('view-mode').textContent='双板对照';
+      el('detail-copy').textContent='两块计算板的器件面朝向中央液冷板。点选任一板件，查看芯片、连接器和封装。';
+    }
+    a.append(button(twin?'展开完整总成':'双板与冷板',()=>transition({...state,fraction:1,shot:twin?null:'twin'}),twin?'primary':''));
+  }
   if(record.children.length)a.append(button(state.fraction>.01?'合拢本层':base?'展开五大功能域':'展开本层',()=>changeOpen(state.fraction>.01?0:1),'primary'));
   if(resumePoint?.state.kind==='lesson')a.append(button('返回讲解步骤',resume,'primary'));
   if(!base||state.fraction>.01)a.append(button('返回上一步',back));
@@ -373,10 +397,10 @@ function detail(){
     variant.target='_blank';variant.rel='noopener';a.append(variant);
   }
   if(base&&!state.fraction)a.append(button('开始系统讲解',()=>openFilm('overview')),button('弯道切入',()=>openFilm()));
-  if(record.children.length&&(!base||state.fraction>.01)){
+  if(record.children.length&&(!base||state.fraction>.01)&&state.shot!=='twin'){
     const lab=make('label','展开间距','range'),slider=make('input');slider.type='range';slider.min='0';slider.max='100';
     slider.setAttribute('aria-label','展开间距');slider.value=String(Math.round(state.fraction*100));
-    slider.addEventListener('input',()=>{state.fraction=Number(slider.value)/100;view.setView(viewSpec(false),null,true);});
+    slider.addEventListener('input',()=>{state.fraction=Number(slider.value)/100;el('studio-camera').hidden=!(state.id===model.root&&!state.fraction);view.setView(viewSpec(false),null,true);});
     slider.addEventListener('change',()=>{detail();routeChanged();el('view-mode').textContent=state.fraction>.01?'爆炸视图':'装配视图';});
     lab.append(slider);a.append(lab);
   }
@@ -407,6 +431,7 @@ function render(resetDir=false,pose=null,immediate=false){
   }
   const classroom=isCore();
   const drive=state.kind==='film';
+  el('studio-camera').hidden=!(state.kind==='tree'&&state.id===model.root&&!state.fraction);
   for(const id of ['film-controls','film-inset','film-callout','film-data','road-region','cutaway'])el(id).hidden=!drive;
   document.body.dataset.classroom=String(classroom);
   document.body.dataset.state=state.kind;document.body.dataset.node=currentId();
@@ -437,7 +462,7 @@ function render(resetDir=false,pose=null,immediate=false){
     el('view-mode').textContent=state.course===model.caseStudy.id?'综合工况':topic?'专题 '+String(Object.keys(topics).indexOf(state.course)+1).padStart(2,'0'):'系统演示';
     el('view-tip').textContent='青色为观测，黄色为转向请求，红色为制动请求';
     navRender();view.resize();view.controls.enabled=false;
-    film??=new CutinFilm(view,enter,filmSource);
+    film??=new CutinFilm(view,enter);
     film.open(state.time||0,!state.paused&&!document.hidden&&!matchMedia('(prefers-reduced-motion:reduce)').matches,state.course);
     if(matchMedia('(max-width:960px)').matches)window.scrollTo(0,0);
     return;
@@ -452,16 +477,15 @@ function render(resetDir=false,pose=null,immediate=false){
   el('announce').textContent=el('detail-title').textContent;
 }
 async function boot(initial){
-    const filmFirst=(initial.get('case')==='cutin'&&!initial.has('stage'))||(initial.has('lesson')&&!initial.has('step'));
-    const bytes=filmFirst?drivingBytes().catch(()=>null):null;
     const read=async name=>{const r=await fetch('assets/'+name,{cache:'no-cache'});if(!r.ok)throw new Error('读取文件失败 '+name);return r.json();};
-    [model,notes,core]=await Promise.all([assetBytes('assets/assembly.json').then(b=>JSON.parse(new TextDecoder().decode(b))),read('lessons.json'),read('adas.json')]);nodes=new Map(model.nodes.map(n=>[n.id,n]));
+    let studio;
+    [model,notes,core,studio]=await Promise.all([assetBytes('assets/assembly.json').then(b=>JSON.parse(new TextDecoder().decode(b))),read('lessons.json'),read('adas.json'),openStudio()]);nodes=new Map(model.nodes.map(n=>[n.id,n]));
     el('classroom-scope').textContent=core.scope;
     const overview={id:'overview',title:'博世五大功能域',summary:'按整车功能域依次讲解职责、输入和输出。',steps:model.domainOrder.map(id=>({id,label:nodes.get(id).label,...notes.domains[id]}))};
     lessons=new Map([overview,...notes.lessons].map(l=>[l.id,{...l,title:lessonNames[l.id]||l.title}]));
     for(const lesson of core.lessons)lessons.set(lesson.id,{...lesson,detailTitle:lesson.title,title:topics[lesson.id].title,core:true});
     lessons.set(model.caseStudy.id,{...model.caseStudy,core:true});
-    view=new VehicleView(el('model-canvas'),el('labels'),model,pick);
+    view=new VehicleView(el('model-canvas'),el('labels'),model,pick,studio);
     overlays=new AdasOverlays(view);
     lab=new AdasLab(el('adas-lab'),({variant,value})=>{
       if(!isCore())return;
@@ -474,10 +498,6 @@ async function boot(initial){
       if(playing)view.tourSignal(currentStep().id,lessons.get(state.lesson).steps[state.step-1]?.id,overlays.motionPaths);
       view.dirty=true;
     });
-    if(bytes){
-      filmLoad=bytes.then(data=>data?view.readAssembly(data):null).then(source=>{filmSource=source;}).finally(()=>{filmLoad=null;});
-      filmLoad.catch(()=>{}); // transition supplies the visible retry for a failed load.
-    }
     ready=true;
 }
 export function suspend(){
@@ -491,7 +511,7 @@ export async function navigate(initial){
     view.suspended=false;view.resize();view.dirty=true;
     treeHistory=[];resumePoint=caseBookmark=null;lessonMenu=false;
     document.body.dataset.catalog='false';
-    const lesson=initial.get('lesson');
+    const lesson=initial.get('lesson'),preset=initial.get('shot');
     // Existing bookmarks now open the matching assembly in the disassembly tree.
     const formerViews=new Map([['subframe','carrierharness'],['computer','computer'],['driver-camera','forward'],
       ['driver-steering','rackassy'],['driver-brake','brFL']]);
@@ -504,7 +524,10 @@ export async function navigate(initial){
     else if(initial.get('view')==='adas')openFilm(core.lessons[0].id);
     else if(node&&nodes.has(node)){
       const fraction=initial.get('assembled')==='1'||!nodes.get(node).children.length?0:1;
-      transition({kind:'tree',id:node,fraction},{push:false,resetDir:true});
+      const shot=node==='computer'&&preset==='twin'&&fraction?'twin':null;
+      transition({kind:'tree',id:node,fraction,shot},{push:false,resetDir:true});
+    }else if(Object.hasOwn(assemblyShots,preset)){
+      transition({kind:'tree',id:model.root,fraction:0,shot:preset},{push:false,resetDir:true});
     }else home();
     if(initial.get('qa')==='1'&&!window.highlandQA)Object.defineProperty(window,'highlandQA',{value:{view,nodes,overlays,core,getState:()=>({...state}),enter,pick,home,back,resume,startLesson,shiftStep}});
 }
@@ -520,6 +543,12 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){view?.film
 el('core-prev').onclick=()=>shiftStep(-1);el('core-next').onclick=()=>shiftStep(1);
 el('search').oninput=e=>{if(ready){query=e.target.value.trim();navRender();}};
 el('search').onkeydown=e=>{if(e.key==='Enter'&&query)el('navigation').querySelector('.nav-row')?.click();};
+el('studio-camera').onclick=e=>{
+  const preset=e.target.dataset.pose;
+  if(preset&&preset!==(state.shot||'hero')){
+    transition({...state,shot:preset==='hero'?null:preset},{push:false,resetDir:true});
+  }
+};
 el('fit').onclick=()=>view?.fit();
 el('tags').onclick=()=>{labelsOn=!labelsOn;el('tags').setAttribute('aria-pressed',labelsOn);if(view){view.labelsOn=labelsOn;el('labels').hidden=!labelsOn;syncLegend();view.dirty=true;}};
 el('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{el('announce').textContent='当前浏览器未提供全屏';}};

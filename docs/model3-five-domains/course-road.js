@@ -114,7 +114,39 @@ export function buildCourseRoad(run){
   const road=new T.BufferGeometry();
   road.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
   road.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-  root.add(new T.Mesh(road,new T.MeshBasicMaterial({vertexColors:true,toneMapped:false,side:T.DoubleSide})));
+  // Fine, world-locked road grain, filtered at a distance to avoid crawling in the camera inset.
+  const pavement=new T.ShaderMaterial({
+    vertexColors:true,toneMapped:false,side:T.DoubleSide,
+    vertexShader:`varying vec3 pos,tint;
+      void main(){
+        tint=color;pos=(modelMatrix*vec4(position,1.)).xyz;
+        gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
+      }`,
+    fragmentShader:`varying vec3 pos,tint;
+      float random2(vec2 p){
+        vec3 r=fract(p.xyx*vec3(.1031,.103,.0973));r+=dot(r,r.yzx+33.33);
+        return fract((r.x+r.y)*r.z);
+      }
+      float grain(vec2 p){
+        vec2 u=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+        return mix(mix(random2(u),random2(u+vec2(1.,0.)),f.x),
+          mix(random2(u+vec2(0.,1.)),random2(u+1.),f.x),f.y)-.5;
+      }
+      void main(){
+        vec3 c=tint;
+        float dist=distance(cameraPosition,pos);
+        if(tint.b<.17&&tint.g>.019){
+          float fade=1.-smoothstep(.009,.048,length(fwidth(pos.xz)));
+          float chips=grain(pos.xz*46.)*.25+grain(pos.xz*19.)*.18;
+          float body=grain(pos.xz*.77)*.12+grain(pos.xz*2.8)*.08;
+          float shine=pow(1.-clamp(abs(cameraPosition.y-pos.y)/max(dist,.1),0.,1.),5.);
+          c=tint*(.70+chips*fade+body)+shine*vec3(.026,.045,.072);
+        }
+        gl_FragColor=vec4(mix(c,vec3(.005,.012,.025),smoothstep(37.,108.,dist)),1.);
+        #include <colorspace_fragment>
+      }`
+  });
+  root.add(new T.Mesh(road,pavement));
   return {root,update,dispose(){
     const gs=new Set(),ms=new Set(materials.values());root.traverse(o=>{if(o.isMesh)gs.add(o.geometry);if(o.material)ms.add(o.material);});
     for(const g of gs)g.dispose();for(const m of ms){m.map?.dispose();m.dispose();}root.removeFromParent();

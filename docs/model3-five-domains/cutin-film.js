@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {finishVariant} from './studio.js';
 import {AdasOverlays} from './adas-overlays.js';
 import {duration,sample} from './cutin-motion.js';
 import {courseRun} from './course-motion.js';
@@ -57,7 +58,13 @@ export class CutinFilm {
     this.scene.fog=new T.FogExp2(0x0c1725,.010);
     this.scene.add(new T.HemisphereLight(0xffffff,0x899ba6,2.1));
     const sun=new T.DirectionalLight(0xfff5e5,2.6);sun.position.set(-8,14,7);this.scene.add(sun);
-    this.camera=new T.OrthographicCamera(-15,15,10,-10,.1,250);
+    this.wideCamera=new T.OrthographicCamera(-15,15,10,-10,.1,250);
+    this.trackingCamera=new T.PerspectiveCamera(45,1,.08,200);
+    this.shots=new Map();
+    el('road-camera').onclick=e=>{
+      if(!e.target.dataset.lens)return;
+      this.shots.set(this.key,e.target.dataset.lens);this.pickCamera();this.draw();
+    };
     this.frontView=new T.PerspectiveCamera(42,16/9,.1,180);
     const builder=new AdasOverlays(source);builder.memo=new Map();builder.group=new T.Group();
     builder.exterior(true,true);
@@ -69,28 +76,51 @@ export class CutinFilm {
     for(const key of ['wheelFL','wheelFR','wheelRL','wheelRR']){
       const hub=builder.at(key),pivot=new T.Group(),spin=new T.Group();
       pivot.position.copy(hub);body.add(pivot);pivot.add(spin);
+      spin.name='roll-'+key;
       for(const mesh of body.children.slice()){
         const id=mesh.userData.sourcePart;
-        if(!id||!view.descendant(id,key))continue;
+        if(!id)continue;
+        const corner=key.slice(-2);
+        const wheel=view.descendant(id,key),brake=view.descendant(id,'br'+corner);
+        if(!wheel&&!brake)continue;
         mesh.matrix.premultiply(new T.Matrix4().makeTranslation(-hub.x,-hub.y,-hub.z));
-        spin.add(mesh);
+        // The calipers follow the steering knuckle, while each disc turns with its hub.
+        const rolling=wheel||view.descendant(id,'disc'+corner);
+        (rolling?spin:pivot).add(mesh);
       }
       this.wheels.push({pivot,spin,front:key.startsWith('wheelF')});
     }
-    // Use the actual exterior for both vehicles. Clone only the paint finish.
     this.neighbor=this.ego.clone(true);
-    const amber=new Map();
-    this.neighbor.traverse(m=>{
-      if(!m.isMesh||!m.material.name.trim().endsWith('paint'))return;
-      let finish=amber.get(m.material);
-      if(!finish){finish=m.material.clone();finish.color.setHex(0xff8512);finish.metalness=.33;amber.set(m.material,finish);}
-      m.material=finish;
-    });
     this.scene.add(this.neighbor);
-    for(const car of [this.ego,this.neighbor]){
-      const contact=view.shadow.clone();contact.position.y=.023;contact.scale.set(1.3,1.15,1);
-      car.add(contact);
-    }
+    this.leadWheels=this.wheels.map(w=>this.neighbor.getObjectByName(w.spin.name));
+    this.finishes=[this.ego,this.neighbor].map((car,index)=>{
+      const defs={vehicle:{value:new T.Matrix4()},brake:{value:0},expose:{value:0},macro:{value:0},amber:{value:index}};
+      const cache=new Map();
+      car.traverse(mesh=>{
+        if(!mesh.isMesh)return;
+        const src=mesh.material;
+        if(!cache.has(src))cache.set(src,finishVariant(src,defs));
+        mesh.material=cache.get(src);
+      });
+      return defs;
+    });
+    // Sample the same contact field as the turntable, in vehicle coordinates.
+    const shadow=new T.ShaderMaterial({
+      uniforms:{atlas:view.bank.uniforms.atlas},depthWrite:false,transparent:true,
+      vertexShader:`varying vec2 coord;void main(){
+        coord=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+      fragmentShader:`uniform sampler2D atlas;varying vec2 coord;
+      void main(){
+        float a=texture2D(atlas,vec2((384.+512.*coord.x)/896.,coord.y)).r;
+        vec2 r=abs((coord-.5)*vec2(8.,6.))-vec2(1.4375,.792);
+        float edge=1.-smoothstep(.38,.499,max(abs(coord.x-.5),abs(coord.y-.5)));
+        gl_FragColor=vec4(.008,.011,.016,edge*min(.96,a*.91+.68*exp(-dot(r,r)*42.)));
+      }`
+    });
+    const contact=new T.Mesh(new T.PlaneGeometry(8,6),shadow);
+    contact.rotation.x=-Math.PI/2;contact.position.y=.043;contact.renderOrder=-6;
+    this.ego.add(contact);this.neighbor.add(contact.clone());
     const local=id=>builder.at(id).sub(V(origin.x,floor,origin.z));
     const lens=local('forward0'),board=local('apboard'),rack=local('epas'),brake=local('hcu');
     const verts=[];
@@ -104,7 +134,6 @@ export class CutinFilm {
     this.history=trace(this.scene,0xb39bff);
     this.estimate=new T.Mesh(new T.TorusGeometry(.9,.065,8,36),color(0xbc93ff));
     this.estimate.rotation.x=Math.PI/2;this.scene.add(this.estimate);
-    this.leadLamp=lamp(this.neighbor,V(-2.24,.74,0),0xff3828,.12);
     this.sensor=lamp(this.ego,lens,0x4ae6ff);
     const fan=new T.BufferGeometry().setFromPoints([V(),V(20,-lens.y+.07,-8.8),V(20,-lens.y+.07,8.8)]);
     this.cone=new T.Mesh(fan,color(0x1ed6ff,.18));this.cone.position.copy(lens);this.ego.add(this.cone);
@@ -114,13 +143,20 @@ export class CutinFilm {
     this.observe=signal(this.ego,[lens,lens.clone().lerp(board,.5).add(V(0,.23,0)),board],0x30deec);
     this.steerLine=signal(this.ego,[board,board.clone().lerp(rack,.5).add(V(0,.25,0)),rack],0xffcb46);
     this.brakeLine=signal(this.ego,[board,brake.clone().add(V(0,.22,0)),brake],0xfd7666);
-    this.tailLights=[-.63,.63].map(z=>lamp(this.ego,V(-2.23,.83,z),0xff3329,.14));
     this.wheelRadius=wheelRadius;
     this.cutaway=new VehicleCutaway(source,builder,inspectPart);
   }
   open(t=0,autoplay=true,key='cutin-case'){
-    this.key=key;this.cutaway.configure(key);
+    this.key=key;this.pickCamera();this.cutaway.configure(key);
     this.run=courseRun(key);this.scenario=this.run.sample;
+    // Integrate the adjacent vehicle's actual trajectory once. Random seeks keep wheel phase.
+    this.leadTravel=new Float32Array(duration*20+1);
+    let prev=this.scenario(0);
+    if(prev.neighbor!==false)for(let i=1;i<this.leadTravel.length;i++){
+      const next=this.scenario(i/20);
+      this.leadTravel[i]=this.leadTravel[i-1]+Math.hypot(next.nx-prev.nx,next.nz-prev.nz);
+      prev=next;
+    }
     this.roadscape?.dispose();this.roadscape=buildCourseRoad(this.run);this.scene.add(this.roadscape.root);
     this.allowed=new Set(films[key].paths.map(p=>p.clock));
     el('subtitle').textContent=topics[key]?.question||this.run.title||'弯道切入与跟车减速';
@@ -140,6 +176,33 @@ export class CutinFilm {
     ['前视采样','目标跟踪','智驾计算','底盘响应'].forEach((s,i)=>el('film-chain').children[i].textContent=s);
     this.t=t;this.running=autoplay&&t<duration;this.last=null;this.lastText=-1;this.lastWidth=0;
     this.view.film=this;this.draw();
+  }
+  pickCamera(){
+    this.lens=this.shots.get(this.key)||(['prediction','perception','vision'].includes(this.key)?'wide':'chase');
+    for(const b of el('road-camera').children)b.setAttribute('aria-pressed',String(b.dataset.lens===this.lens));
+    this.camera=this.lens==='wide'?this.wideCamera:this.trackingCamera;
+  }
+  track(aspect){
+    // A perspective shot follows the yaw and slope continuously. Fit both actors before
+    // shifting the optical centre, so a cut-in remains visible on portrait displays too.
+    const near=this.lens==='near',cam=this.trackingCamera;
+    const eye=near?V(6.1,1.74,6.5):V(-6.95,4.06,3.45);
+    cam.position.copy(eye.applyQuaternion(this.ego.quaternion)).add(this.ego.position);
+    cam.lookAt(this.ego.position.clone().add(V(0,.73,0)));cam.updateMatrixWorld();
+    const bounds=new T.Box2(),q=V(),uv=new T.Vector2();
+    for(const car of [this.ego,this.neighbor]){
+      if(car===this.neighbor&&(near||!car.visible))continue;
+      for(const x of [-2.38,2.38])for(const y of [.005,1.5])for(const z of [-.99,.99]){
+        q.set(x,y,z).applyMatrix4(car.matrix).applyMatrix4(cam.matrixWorldInverse);
+        if(q.z<-.4)bounds.expandByPoint(uv.set(-q.x/q.z,-q.y/q.z));
+      }
+    }
+    const size=bounds.getSize(new T.Vector2()),center=bounds.getCenter(new T.Vector2());
+    const tan=Math.max(.15,size.x/(aspect*(near?1.81:1.69)),size.y/(near?1.54:1.57));
+    cam.aspect=aspect;cam.fov=radToDeg(2*Math.atan(tan));cam.updateProjectionMatrix();
+    cam.projectionMatrix.elements[8]=center.x/(tan*aspect);
+    cam.projectionMatrix.elements[9]=center.y/tan+(near?.095:.015);
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
   }
   pause(){this.running=false;this.last=null;this.updateControls();}
   toggle(){
@@ -202,8 +265,15 @@ export class CutinFilm {
     this.ego.position.set(a.x,a.y||0,a.z);this.ego.rotation.set(0,a.yaw,a.pitch||0,'YXZ');
     this.neighbor.visible=a.neighbor!==false;
     this.neighbor.position.set(a.nx,0,a.nz);this.neighbor.rotation.y=a.nyaw;
-    this.leadLamp.visible=!!a.leadBraking;
     for(const w of this.wheels){w.pivot.rotation.y=w.front?a.steer:0;w.spin.rotation.z=-(a.wheelAngle??a.s/this.wheelRadius);}
+    const frame=t*20,index=Math.min(this.leadTravel.length-2,Math.floor(frame));
+    const leadTravel=T.MathUtils.lerp(this.leadTravel[index],this.leadTravel[index+1],frame-index);
+    for(const w of this.leadWheels)w.rotation.z=-leadTravel/this.wheelRadius;
+    this.finishes[0].brake.value=a.accel<-.12?1:0;
+    this.finishes[1].brake.value=a.leadBraking?1:0;
+    for(const [i,car] of [this.ego,this.neighbor].entries()){
+      car.updateMatrix();this.finishes[i].vehicle.value.copy(car.matrix).invert();
+    }
     this.target.position.set(a.occluded?a.trackX:a.nx,.91,a.nz);this.target.rotation.y=a.nyaw;
     this.target.visible=this.neighbor.visible&&(a.observed||a.occluded);
     this.target.scale.x=a.occluded?1+2*a.uncertainty/4.7:1;
@@ -224,27 +294,39 @@ export class CutinFilm {
     this.observe(this.allowed.has('image')?transit('image',a):-1);
     this.steerLine(this.allowed.has('steer')?transit('steer',a):-1);
     this.brakeLine(this.allowed.has('brake')?transit('brake',a):-1);
-    for(const light of this.tailLights)light.visible=a.accel<-.12;
     const canvas=this.view.canvas,cw=canvas.clientWidth,ch=canvas.clientHeight;
     const road=el('road-region'),w=road.clientWidth,h=road.clientHeight;if(!w||!h)return;
     this.lastWidth=cw;this.lastHeight=ch;
-    const aspect=w/h,follow=this.ego.position.clone();
-    if(this.neighbor.visible)follow.copy(this.neighbor.position).sub(this.ego.position).clampLength(0,19).add(this.ego.position);
-    else{const ahead=this.run.road(a.s+5);follow.set(ahead.x,ahead.y||0,ahead.z);}
-    const center=this.ego.position.clone().lerp(follow,.49);
-    const c=Math.cos(a.yaw),s=Math.sin(a.yaw);
-    const back=aspect>1.4?6:12,side=aspect>1.4?13:6,height=aspect>1.4?12:18;
-    this.camera.position.copy(center).add(V(-c*back+s*side,height,s*back+c*side));this.camera.lookAt(center);
-    this.camera.updateMatrixWorld();
-    const right=V(1,0,0).applyQuaternion(this.camera.quaternion),up=V(0,1,0).applyQuaternion(this.camera.quaternion);
-    const diff=follow.clone().sub(this.ego.position);
-    const half=Math.max(5.3,(Math.abs(diff.dot(right))*.53+3.5)/aspect,Math.abs(diff.dot(up))*.53+3.65);
-    Object.assign(this.camera,{left:-half*aspect,right:half*aspect,top:half,bottom:-half});this.camera.updateProjectionMatrix();
+    const near=this.lens==='near';
+    const observing=this.cone.visible;
+    if(this.lens!=='wide'){
+      this.chip.visible=this.sensor.visible=false;
+      this.observe(-1);this.steerLine(-1);this.brakeLine(-1);
+    }
+    if(near)this.cone.visible=this.sideCone.visible=false;
+    const aspect=w/h,c=Math.cos(a.yaw),s=Math.sin(a.yaw);
+    let half;
+    if(this.lens==='wide'){
+      const follow=this.ego.position.clone();
+      if(this.neighbor.visible)follow.copy(this.neighbor.position).sub(this.ego.position).clampLength(0,19).add(this.ego.position);
+      else{const ahead=this.run.road(a.s+5);follow.set(ahead.x,ahead.y||0,ahead.z);}
+      const center=this.ego.position.clone().lerp(follow,.49);
+      const back=aspect>1.4?6:12,side=aspect>1.4?13:6,height=aspect>1.4?12:18;
+      this.camera.position.copy(center).add(V(-c*back+s*side,height,s*back+c*side));this.camera.lookAt(center);
+      this.camera.updateMatrixWorld();
+      const right=V(1,0,0).applyQuaternion(this.camera.quaternion),up=V(0,1,0).applyQuaternion(this.camera.quaternion);
+      const diff=follow.clone().sub(this.ego.position);
+      half=Math.max(5.3,(Math.abs(diff.dot(right))*.53+3.5)/aspect,Math.abs(diff.dot(up))*.53+3.65);
+      Object.assign(this.camera,{left:-half*aspect,right:half*aspect,top:half,bottom:-half});this.camera.updateProjectionMatrix();
+    }else{
+      this.track(aspect);half=4.7;
+    }
     const renderer=this.view.renderer;
     renderer.setScissorTest(true);renderer.setViewport(0,ch-h,w,h);renderer.setScissor(0,ch-h,w,h);
     renderer.render(this.scene,this.camera);
     const inset=el('film-inset'),iw=inset.clientWidth,ih=inset.clientHeight;
-    if(!inset.hidden&&iw&&ih){
+    inset.style.visibility=near?'hidden':'';
+    if(!near&&!inset.hidden&&iw&&ih){
       const sideView=this.key==='vision'&&!a.front,eye=sideView?this.sideCone:this.sensor;
       inset.firstElementChild.textContent=iw<115?(sideView?'左侧':'前视'):(sideView?'左侧摄像头 · 示意':'前视摄像头 · 示意');
       this.frontView.position.copy(this.ego.localToWorld(eye.position.clone()));
@@ -262,6 +344,7 @@ export class CutinFilm {
     this.cutaway.draw(renderer,a,ch);renderer.setScissorTest(false);renderer.setViewport(0,0,cw,ch);
     const anchor=a.computing?this.chip:this.sensor;
     const pin=anchor.getWorldPosition(V()).project(this.camera),label=el('film-callout');
+    label.style.visibility=near||(this.lens==='chase'&&w<500)?'hidden':'';
     label.style.left=Math.max(75,Math.min(w-75,(1+pin.x)*w/2))+'px';
     label.style.top=Math.max(42,(1-pin.y)*h/2-Math.min(67,h/half*.76+6))+'px';
     if(Math.floor(t*10)!==this.lastText||!this.running||this.last===null){
@@ -274,7 +357,7 @@ export class CutinFilm {
       el('film-command').textContent=radToDeg(a.steerRequest).toFixed(1)+'°';
       el('film-brake').textContent=a.brakeRequest.toFixed(1);
       el('film-accel').textContent=a.accel.toFixed(1);
-      const lamps=[this.cone.visible,a.observed,a.computing,a.requested];
+      const lamps=[observing,a.observed,a.computing,a.requested];
       document.querySelectorAll('#film-chain li').forEach((node,i)=>node.classList.toggle('on',lamps[i]));
       el('film-caption').textContent=t<1.4?'红色本车驶入左弯，橙色邻车位于左前方。':!a.observed?'橙车向右偏移，前视摄像头捕捉到横向运动。':!a.computing?'前视图像沿青色路径进入 HW4 计算板。':!a.requested?'智驾计算板已收到图像，正在评估邻车切入后的间距。':!a.brakeReceived?'HW4 同时请求转向和减速，黄色通往转向器，红色通往制动液压单元。':!a.hydraulic?'转向器收到请求，制动液压单元向左前制动钳传递压力。':a.left>.05?'前轮向左转，制动钳夹紧制动盘，轮速观测反馈给底盘控制器。':'橙车完成切入。本车释放制动，沿弯道跟车，车距逐渐恢复。';
       if(this.key!=='cutin-case')this.lessonReadout(a);

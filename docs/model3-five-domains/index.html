@@ -15,17 +15,22 @@
 </script>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="adas-classroom.css"><link rel="stylesheet" href="adas-lab.css">
 <link rel="stylesheet" href="console.css"><link rel="stylesheet" href="navigation.css"><link rel="stylesheet" href="landing.css">
-<link rel="stylesheet" href="cockpit.css">
+<link rel="stylesheet" href="cockpit.css?v=photo2">
 <script type="importmap">{"imports":{
   "three":"./vendor/three/three.module.js",
   "three/addons/":"./vendor/three/addons/",
-  "./app.js":"./app.js?v=studio1",
-  "./viewer.js":"./viewer.js?v=studio1",
-  "./packed.js":"./packed.js?v=studio1",
-  "./cutin-film.js":"./cutin-film.js?v=studio1",
-  "./course-road.js":"./course-road.js?v=studio1",
-  "./vehicle-cutaway.js":"./vehicle-cutaway.js?v=studio1",
-  "./film-lessons.js":"./film-lessons.js?v=studio1"
+  "./landing.js":"./landing.js?v=photo2",
+  "./focus.js":"./focus.js?v=photo2",
+  "./app.js":"./app.js?v=photo2",
+  "./adas-overlays.js":"./adas-overlays.js?v=photo2",
+  "./studio.js":"./studio.js?v=photo2",
+  "./studio-light.js":"./studio-light.js?v=photo2",
+  "./viewer.js":"./viewer.js?v=photo2",
+  "./packed.js":"./packed.js?v=photo2",
+  "./cutin-film.js":"./cutin-film.js?v=photo2",
+  "./course-road.js":"./course-road.js?v=photo2",
+  "./vehicle-cutaway.js":"./vehicle-cutaway.js?v=photo2",
+  "./film-lessons.js":"./film-lessons.js?v=photo2"
 }}</script>
 <script>
   if (document.documentElement.dataset.screen==='model') {
@@ -37,12 +42,12 @@
     };
     preload('./vendor/three/three.core.js');
     preload('./vendor/three/three.module.js');
-    preload('./app.js?v=studio1');
-    if(typeof DecompressionStream==='function'){
-      preload('./assets/assembly.json.gzbin','fetch');
-      if(!entryParams.has('step')&&!entryParams.has('stage')&&(entryParams.has('lesson')||entryParams.get('case')==='cutin')){
-        preload('./assets/driving.glb.gzbin?v=1','fetch');
-      }
+    preload('./app.js?v=photo2');
+    if(typeof DecompressionStream==='function')preload('./assets/assembly.json.gzbin','fetch');
+    preload('./assets/studio/manifest.json','fetch');
+    preload('./assets/studio/agx.rgb','fetch');
+    if(!entryParams.has('node')&&!entryParams.has('shot')&&entryParams.get('view')!=='service'){
+      for(const key of ['coach','rims','chassis'])preload('./assets/studio/'+key+'.glb.gzbin','fetch');
     }
   }
 </script>
@@ -142,7 +147,7 @@
       <div>
         <div id="pairInfo" aria-live="polite"><h3></h3><p></p></div>
         <div class="boardActions">
-          <button id="inspectA">拆解处理器 A　↓</button><a id="pairModel" class="jumpNode" data-route href="./?node=computer">三维装配 ↗</a>
+          <button id="inspectA">拆解处理器 A　↓</button><a id="pairModel" class="jumpNode" data-route href="./?node=computer&amp;shot=twin">三维装配 ↗</a>
         </div>
         <p id="boardNote">处理器与存储器位置参考 <a href="https://service.tesla.com/docs/Model3/ServiceManual/2024/en-us/GUID-D3F51C32-0B40-47C0-AD24-D5573F13DF88.html" target="_blank" rel="noopener">Tesla 板照 ↗</a>。板边、支柱、导热配合和周边小器件为教学示意。</p>
       </div>
@@ -203,7 +208,15 @@
 <button id="core-next" aria-label="下一个讲解环节" title="下一个讲解环节">›</button></nav></header>
 <div class="stage-visual"><div id="viewport" class="viewport"><canvas id="model-canvas" tabindex="0" aria-label="可点击拆解的三维整车，拖动旋转，滚轮缩放"></canvas>
 <div id="labels" aria-label="当前层的模型标注"></div>
-<div id="road-region" hidden><span class="road-caption">道路视角</span><output id="road-speed" aria-label="道路车速"></output></div>
+<div id="studio-camera" class="camera-set" role="group" aria-label="整车观察角度" hidden>
+<button type="button" data-pose="hero" aria-pressed="true">整车</button><button type="button" data-pose="lamp">前灯</button>
+<button type="button" data-pose="wheel">车轮</button><button type="button" data-pose="tail">车尾</button>
+<button type="button" data-pose="chassis">底盘</button><button type="button" data-pose="axle">前桥</button>
+<button type="button" data-pose="ports">接口</button>
+</div>
+<div id="road-region" hidden><div id="road-camera" class="camera-set" role="group" aria-label="行驶镜头">
+<button type="button" data-lens="wide">全景</button><button type="button" data-lens="chase">跟车</button><button type="button" data-lens="near">特写</button>
+</div><output id="road-speed" aria-label="道路车速"></output></div>
 <section id="cutaway" aria-label="同步车内透视" hidden>
 <header><strong>车内透视</strong><span>点选部件拆解</span></header><svg id="cut-labels" aria-label="可拆解的模型部件"></svg>
 <div id="cut-key"></div></section>
@@ -241,8 +254,10 @@
 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">外观授权</a>
 <a href="https://service.tesla.com/docs/Model3/ServiceManual/2024/zh-cn/" target="_blank" rel="noopener">Tesla 维修手册</a>
 <a href="https://service.tesla.com/docs/Model3/ElectricalReference/" target="_blank" rel="noopener">Tesla 电气资料</a>
-<a href="vendor/three/LICENSE" target="_blank" rel="noopener">Three.js 许可证</a></div></dialog>
+<a href="vendor/three/LICENSE" target="_blank" rel="noopener">Three.js 许可证</a>
+<a href="vendor/meshoptimizer/LICENSE.md" target="_blank" rel="noopener">meshoptimizer 许可证</a>
+<a href="vendor/fflate/LICENSE" target="_blank" rel="noopener">fflate 许可证</a></div></dialog>
 <div id="announce" class="sr-only" aria-live="polite"></div>
 
-<script type="module" src="portal.js"></script>
+<script type="module" src="portal.js?v=photo2"></script>
 </body></html>

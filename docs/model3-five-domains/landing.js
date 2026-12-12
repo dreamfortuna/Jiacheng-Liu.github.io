@@ -47,7 +47,7 @@ function choose(i){
   $('focus-link').toggleAttribute('data-route',!url.startsWith('#'));
   $('watch').hidden=index!==0||!movie;
   $('explore-model').hidden=index===0;
-  $('explore-model').href=index===1||index===3?'./?view=tree':'./?node='+node;
+  $('explore-model').href=index<=5?'./?view=tree&shot='+shots[index][0]:'./?node='+node+(index===6?'&assembled=1':'');
   $('explore-model').textContent=index===1||index===3?'整车拆解 ↗':'三维拆解 ↗';
   $('shot-index').textContent=number(index+1);
   icons.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===index)));
