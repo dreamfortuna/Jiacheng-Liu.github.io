@@ -10,7 +10,7 @@ const shots=[
  ['board','计算板','智驾计算板','双处理器与存储','两颗处理器分布在智驾板两侧，周围是存储器与供电器件。','双板对照','#computer','apboard'],
  ['chip','芯片','芯片封装','从顶盖到焊球','观察裸片的散热路径，以及封装基板与电路板之间的电连接。','拆解芯片','#chip-detail','ape-soc-a']
 ];
-const media=(s,variant='')=>window.modelFiles[s+variant]||'media/'+s+variant+'.webp';
+const media=(s,variant='')=>window.modelFiles['media/'+s+variant]||'media/'+s+variant+'.webp';
 const number=n=>String(n).padStart(2,'0');
 const icons=shots.map(([key,label],i)=>{
   const button=document.createElement('button');

@@ -9,6 +9,14 @@ let warmed=false;
 async function warm(){
   if(warmed||!onHome()||document.hidden||navigator.connection?.saveData)return;
   warmed=true;
+  if(!engine){
+    // Hide both request round trips behind the home page, once its hero is visible.
+    for(const file of ['catalogue','road']){
+      const link=document.createElement('link');
+      link.rel='preload';link.as='fetch';link.crossOrigin='anonymous';
+      link.fetchPriority='low';link.href=window.modelFiles[file];document.head.append(link);
+    }
+  }
   try{await (await runtime()).warm();}
   catch{warmed=false;}
 }
@@ -22,7 +30,7 @@ function prepare(){
     link.addEventListener('focus',warm,{once:true});
   }
   if(!net||net.effectiveType==='4g'){
-    const schedule=()=>setTimeout(()=>window.requestIdleCallback?requestIdleCallback(warm):warm(),1600);
+    const schedule=()=>setTimeout(()=>window.requestIdleCallback?requestIdleCallback(warm):warm(),600);
     if($('product-shot').complete)schedule();else $('product-shot').addEventListener('load',schedule,{once:true});
   }
 }
@@ -68,7 +76,11 @@ async function display(){
     try{
       if(!document.body.dataset.state)openFirst(search);
       document.title=(search.has('case')?'弯道切入与跟车减速':course?'行驶工况':'自由拆解')+' · AI 系统工程';
-      const model=await runtime();
+      // Yield the first paint to the tab selection and timeline before WebGL
+      // initialization. Fetch the runtime concurrently, including on first tap.
+      const paint=prev&&!document.body.dataset.state&&!document.hidden?
+        new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0))):null;
+      const [model]=await Promise.all([runtime(),paint]);
       if(ticket===serial)await model.navigate(search);
     }catch(error){
       if(ticket!==serial)return;

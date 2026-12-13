@@ -14,6 +14,7 @@ npm run build
 
 - `assets/assembly.json` 和 `assets/studio/manifest.json` 定义装配层次与空间锚点。
 - `generate-lod.mjs` 从现有 Blender 导出的高精度 GLB 生成逐网格简化版本。它使用本项目的单图元、归一化坐标、20 字节交错顶点、平移实例和 meshoptimizer 布局。
+- `detail.mjs` 只选取镜头所需的原始网格，检查顶点和三角形索引逐字节一致。运行时根据实际出镜的几何对象选用覆盖全部可见零件的最小文件。若已保存完整资源，则直接复用。
 - `build.mjs` 将目录、课程、照明和简化模型按使用范围分包，保留全部原始 GLB。更换模型导出格式时，同时检查 `geometry-stream.js` 的属性布局和数组顺序。
 - `model-cache.js` 使用本项目路径限定缓存范围。页面缓存随发行版本更新，模型缓存按文件内容标识复用。没有缓存支持时使用普通 HTTP 请求。
 

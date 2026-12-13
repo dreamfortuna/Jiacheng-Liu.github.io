@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {preview,refine} from './geometry-stream.js';
+import {preview,refine,refineSelection} from './geometry-stream.js';
 import {inflate,packet} from './stream.js';
 import {finishVertex,finishFragment,backdropVertex,backdropFragment} from './studio-light.js';
 import {films} from './film-lessons.js';
@@ -60,6 +60,12 @@ export class Studio{
     this.view=view;this.data=data;this.pending=new Map();this.loaded=new Set();
     this.deck=new Set(data.deck);this.packs=Object.keys(data.packs);this.materials=new Map();this.screens=new Map();
     this.previews=new Map();this.groups=new Map();this.queue=[];this.active=0;
+    this.slices=new Map();
+    for(const [key,{pack,indices,count}] of Object.entries(data.slices)){
+      if(!this.slices.has(pack))this.slices.set(pack,[]);
+      this.slices.get(pack).push({key,count,ids:new Set(indices)});
+    }
+    for(const options of this.slices.values())options.sort((a,b)=>a.count-b.count);
     this.uniforms={atlas:slot(atlas),curve:slot(curve),cards:slot(new Float32Array(data.cards.flat())),cardCount:slot(data.cards.flat().length/20),
       vehicle:slot(new T.Matrix4()),brake:slot(0),expose:slot(0),macro:slot(0),amber:slot(0),context:slot(0),xray:slot(0),
       signalTint:slot(new T.Color(0xff7839)),signalLevel:slot(0)};
@@ -189,14 +195,47 @@ export class Studio{
     if(this.loaded.has(name))return;
     if(this.pending.has(name))return this.pending.get(name);
     const task=(async()=>{
-      await this.prepare(name);
-      const bytes=await inflate(name,'low');
-      await refine(bytes,this.groups.get(name));
+      const slice=this.data.slices[name],base=slice?.pack||name;
+      await this.prepare(base);
+      let cached=false;
+      if(slice&&'caches' in window){
+        try{cached=!!(await caches.match(window.modelFiles[base]));}catch{/* HTTP-only browsing */}
+      }
+      if(cached||slice&&this.pending.has(base))await this.loadPack(base);
+      else if(slice){
+        try{
+          const bytes=await inflate(name,'low');
+          await refineSelection(bytes,this.groups.get(base),slice);
+        }catch{
+          // A missing selection must never block the original full-detail asset.
+          await this.loadPack(base);
+        }
+      }else await refine(await inflate(name,'low'),this.groups.get(name));
       this.loaded.add(name);
       this.redraw();
     })().finally(()=>this.pending.delete(name));
     this.pending.set(name,task);
     return task;
+  }
+  visibleGeometry(next){
+    if(next.kind==='film'){
+      const f=this.view.film;
+      const active=new Set();
+      // Include currently hidden actors that can enter the moving frame.
+      for(const root of [f.ego,f.neighbor,f.cutaway.skin,...f.cutaway.visible.map(([,part])=>part.group)])
+        root.traverse(o=>{if(o.isMesh)active.add(o.geometry);});
+      return active;
+    }
+    if(next.kind==='tree')return new Set(this.view.picks.map(o=>o.geometry));
+    return null;
+  }
+  detailFor(name,active){
+    if(!active||!this.slices.has(name)||this.loaded.has(name)||this.pending.has(name))return name;
+    const chosen=[];
+    this.groups.get(name).geometries.forEach((g,k)=>{if(active.has(g))chosen.push(k);});
+    if(!chosen.length)return null;
+    const covered=this.slices.get(name).filter(s=>chosen.every(i=>s.ids.has(i)));
+    return (covered.find(s=>this.loaded.has(s.key)||this.pending.has(s.key))||covered[0])?.key||name;
   }
   // Resolve only currently visible packs. Queued work follows the latest
   // view. In-flight requests can finish and stay useful for the return trip.
@@ -206,8 +245,9 @@ export class Studio{
     const priority=['coach','rims','chassis','pcb'];
     if(next.kind==='film'||next.id===this.view.catalog.root&&!next.shot)
       names.sort((a,b)=>(priority.includes(a)?priority.indexOf(a):99)-(priority.includes(b)?priority.indexOf(b):99));
-    this.target=names;
-    this.queue=names.filter(key=>!this.loaded.has(key)&&!this.pending.has(key));
+    const active=this.visibleGeometry(next);
+    this.target=names.map(name=>this.detailFor(name,active)).filter(Boolean);
+    this.queue=this.target.filter(key=>!this.loaded.has(key)&&!this.pending.has(key));
     this.failed=new Set();
     this.progress();
   }

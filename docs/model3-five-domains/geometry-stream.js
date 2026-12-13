@@ -12,7 +12,7 @@ function decode(input,count,stride,mode){
   return out;
 }
 
-function geometry(vertices,indices,low,offset,count,indexOffset,indexCount,min,max){
+function geometry(vertices,indices,low,offset,count,indexOffset,indexCount,min,max,bounds){
   const stride=low?12:20;
   const start=vertices.byteOffset+offset*stride;
   const pos=new Int16Array(vertices.buffer,start,stride/2*count);
@@ -31,7 +31,7 @@ function geometry(vertices,indices,low,offset,count,indexOffset,indexCount,min,m
   g.setAttribute('normal',new T.BufferAttribute(n,3,true));
   g.setAttribute('uv',new T.BufferAttribute(t,2,true));
   g.setIndex(new T.BufferAttribute(indices.subarray(indexOffset,indexOffset+indexCount),1));
-  g.boundingBox=new T.Box3(new T.Vector3(...min).divideScalar(32767),new T.Vector3(...max).divideScalar(32767));
+  g.boundingBox=bounds||new T.Box3(new T.Vector3(...min).divideScalar(32767),new T.Vector3(...max).divideScalar(32767));
   g.boundingSphere=g.boundingBox.getBoundingSphere(new T.Sphere());
   return g;
 }
@@ -77,6 +77,24 @@ function updateGeometry(target,next){
   target.dispose();
   target.attributes=next.attributes;target.index=next.index;
   target.boundingBox=next.boundingBox;target.boundingSphere=next.boundingSphere;
+}
+
+export async function refineSelection(bytes,group,slice){
+  await MeshoptDecoder.ready;
+  const len=new DataView(bytes.buffer,bytes.byteOffset).getUint32(0,true);
+  const {pack,layout,nv,ni,vl,stride}=json(bytes,4,len);
+  if(pack!==slice.pack||layout.length!==slice.indices.length||
+    layout.some(([k],i)=>k!==slice.indices[i]))throw Error('局部模型版本不匹配');
+  const start=4+len;
+  const vertices=decode(bytes.subarray(start,start+vl),nv,20,'ATTRIBUTES');
+  const index=decode(bytes.subarray(start+vl),ni,stride,'TRIANGLES');
+  const indices=stride===4?new Uint32Array(index.buffer):new Uint16Array(index.buffer);
+  let vo=0,io=0;
+  for(const [k,count,n] of layout){
+    const target=group.geometries[k];
+    updateGeometry(target,geometry(vertices,indices,false,vo,count,io,n,null,null,target.boundingBox));
+    vo+=count;io+=n;
+  }
 }
 
 export async function refine(bytes,group){

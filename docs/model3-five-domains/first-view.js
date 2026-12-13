@@ -27,7 +27,7 @@ function showCar(params){
   const key=pose==='twin'?'twin':shots.includes(pose)?pose:covers[name]||covers[family?.[0]]||'hero';
   const still=key==='hero'?' style="background-image:url('+window.modelThumbnails.hero+')"':'';
   const asset=key+(innerWidth<=680?'-sm':'');
-  const full=key==='hero'&&!navigator.onLine?window.modelThumbnails.hero:window.modelFiles[asset]||'media/'+asset+'.webp';
+  const full=key==='hero'&&!navigator.onLine?window.modelThumbnails.hero:window.modelFiles['media/'+asset]||'media/'+asset+'.webp';
   const list=domains.map(([k,label])=>anchor('node='+k,label,name===k)).join('');
   const links=family?family[2].map(([k,label])=>anchor('node='+k,label,k===name)).join(''):list;
   const tools=shots.map((s,i)=>anchor('view=tree'+(i?'&amp;shot='+s:''),['整车','前灯','车轮','车尾','底盘','前桥','接口'][i],key===s)).join('');

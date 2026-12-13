@@ -1,5 +1,6 @@
 // Build the static GitHub Pages deployment from the editable source files.
 import {build} from 'esbuild';
+import {slices} from './detail.mjs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
@@ -26,7 +27,7 @@ function packet(key,values){
 }
 mkdirSync(join(web,'assets/quick'),{recursive:true});
 for(const name of ['display0','display1'])version(name,'assets/studio/'+name+'.webp');
-for(const name of ['hero','hero-sm','portrait'])version(name,'media/'+name+'.webp');
+for(const name of ['hero','hero-sm','portrait'])version('media/'+name,'media/'+name+'.webp');
 const groups={road:['coach','rims','chassis','pcb'],systems:[],circuits:['compute-board','media-board','package-a','package-b']};
 studio.streams={};
 for(const key of Object.keys(studio.packs)){
@@ -41,6 +42,7 @@ for(const [group,keys] of Object.entries(groups)){
   }
   packet(group,values);
 }
+studio.slices=await slices(model,read,write,version);
 const lut=read('assets/studio/agx.rgb');
 for(let i=lut.length-1;i>=3;i--)lut[i]-=lut[i-3];
 packet('catalogue',{

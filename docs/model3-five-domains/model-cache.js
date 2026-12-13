@@ -3,10 +3,10 @@
 // (including video ranges) retain the browser's normal caching semantics.
 const root=new URL(self.registration.scope);
 const prefix='highland-model:'+root.pathname;
-const shell=prefix+'shell-'+"32c7372fc8dc";
+const shell=prefix+'shell-'+"028fa0a569b4";
 const assets=prefix+'assets';
 const canonical=new URL('./',root).href;
-const files=new Set(["./assets/studio/display0.webp?v=0ef7843b2382","./assets/studio/display1.webp?v=93cdea446375","./media/hero.webp?v=95aa93e4a8a2","./media/hero-sm.webp?v=b3894269e8b1","./media/portrait.webp?v=1807282461ab","./assets/studio/computer.glb.gzbin?v=6ec6158d53a1","./assets/studio/pcb.glb.gzbin?v=bea314f47316","./assets/studio/compute-board.glb.gzbin?v=dd2fa4480888","./assets/studio/package-a.glb.gzbin?v=d24dfdc24fff","./assets/studio/package-b.glb.gzbin?v=34e8ea517c13","./assets/studio/coach.glb.gzbin?v=6b36e5f076e4","./assets/studio/equipment.glb.gzbin?v=3ee383d1f65d","./assets/studio/battery.glb.gzbin?v=3947164457f2","./assets/studio/front.glb.gzbin?v=3f3d5eedcd1a","./assets/studio/rear.glb.gzbin?v=d2b908a3755f","./assets/studio/harness.glb.gzbin?v=85edb5f18810","./assets/studio/thermal.glb.gzbin?v=ce79964afeb4","./assets/studio/rims.glb.gzbin?v=f0fa8c0b40ec","./assets/studio/running.glb.gzbin?v=a2ba390c0136","./assets/studio/chassis.glb.gzbin?v=455dcea5b01a","./assets/studio/media-board.glb.gzbin?v=b54b0a401e15","./assets/quick/road.gzbin?v=317a28c7c94c","./assets/quick/systems.gzbin?v=8795c131e4d8","./assets/quick/circuits.gzbin?v=9056540733ae","./assets/quick/catalogue.gzbin?v=aa959b842d2f","./vehicle.min.js?v=62ddec469e02"].map(path=>new URL(path,root).href));
+const files=new Set(["./assets/studio/display0.webp?v=0ef7843b2382","./assets/studio/display1.webp?v=93cdea446375","./media/hero.webp?v=95aa93e4a8a2","./media/hero-sm.webp?v=b3894269e8b1","./media/portrait.webp?v=1807282461ab","./assets/studio/computer.glb.gzbin?v=6ec6158d53a1","./assets/studio/pcb.glb.gzbin?v=bea314f47316","./assets/studio/compute-board.glb.gzbin?v=dd2fa4480888","./assets/studio/package-a.glb.gzbin?v=d24dfdc24fff","./assets/studio/package-b.glb.gzbin?v=34e8ea517c13","./assets/studio/coach.glb.gzbin?v=6b36e5f076e4","./assets/studio/equipment.glb.gzbin?v=3ee383d1f65d","./assets/studio/battery.glb.gzbin?v=3947164457f2","./assets/studio/front.glb.gzbin?v=3f3d5eedcd1a","./assets/studio/rear.glb.gzbin?v=d2b908a3755f","./assets/studio/harness.glb.gzbin?v=85edb5f18810","./assets/studio/thermal.glb.gzbin?v=ce79964afeb4","./assets/studio/rims.glb.gzbin?v=f0fa8c0b40ec","./assets/studio/running.glb.gzbin?v=a2ba390c0136","./assets/studio/chassis.glb.gzbin?v=455dcea5b01a","./assets/studio/media-board.glb.gzbin?v=b54b0a401e15","./assets/quick/road.gzbin?v=317a28c7c94c","./assets/quick/systems.gzbin?v=8795c131e4d8","./assets/quick/circuits.gzbin?v=9056540733ae","./assets/quick/brakes.gzbin?v=2bb000c900cb","./assets/quick/front-steer.gzbin?v=8ea3ed85c4f4","./assets/quick/brake-control.gzbin?v=c94f6e480928","./assets/quick/cell-case.gzbin?v=85c7c3701c57","./assets/quick/rear-inverter.gzbin?v=0a1e6a46e407","./assets/quick/supply.gzbin?v=4a7453111b93","./assets/quick/coolant.gzbin?v=e0f106ff4ed0","./assets/quick/camera-port.gzbin?v=9dfc54ce70f4","./assets/quick/catalogue.gzbin?v=dcb69b5f5e42","./vehicle.min.js?v=fec80c081c4e"].map(path=>new URL(path,root).href));
 
 self.addEventListener('install',event=>{
   event.waitUntil(self.skipWaiting());
@@ -30,7 +30,7 @@ async function rememberPage(url){
   const response=await fetch(url,{cache:'only-if-cached',mode:'same-origin',credentials:'same-origin'});
   if(response.ok&&response.type==='basic'&&response.headers.get('content-type')?.includes('text/html')){
     const text=await response.clone().text();
-    if(text.includes('data-release="'+"32c7372fc8dc"+'"'))await cache.put(canonical,response);
+    if(text.includes('data-release="'+"028fa0a569b4"+'"'))await cache.put(canonical,response);
   }
 }
 self.addEventListener('message',event=>{
