@@ -183,6 +183,41 @@ export class CutinFilm {
     const renderer=this.view.renderer;
     await Promise.all([renderer.compileAsync(this.scene,this.camera),
       renderer.compileAsync(this.cutaway.scene,this.cutaway.camera)]);
+    this.primeBuffers(key);
+  }
+  primeBuffers(key){
+    // compileAsync links the programs, but the first draw still has to create
+    // the VAOs and upload shared vertex data and textures. On an idle landing
+    // page prime each pass separately on the hidden, scissored canvas.
+    const {renderer}=this.view;
+    const allowed=()=>this.view.suspended&&this.prepared===key&&!document.hidden&&
+      document.documentElement.dataset.screen==='home'&&!document.body.dataset.state&&
+      !navigator.connection?.saveData&&!/2g/.test(navigator.connection?.effectiveType)&&
+      !document.querySelector('dialog[open]')&&
+      !Array.from(document.querySelectorAll('#landing video')).some(v=>!v.paused)&&
+      !renderer.getContext().isContextLost();
+    if(!window.requestIdleCallback||!allowed())return;
+    const pass=(road,attempts=3)=>requestIdleCallback(deadline=>{
+      if(!allowed())return;
+      if(deadline.timeRemaining()<8){
+        if(attempts>0)requestAnimationFrame(()=>pass(road,attempts-1));
+        return;
+      }
+      const viewport=renderer.getViewport(new T.Vector4());
+      const scissor=renderer.getScissor(new T.Vector4()),enabled=renderer.getScissorTest();
+      try{
+        renderer.setScissorTest(true);renderer.setScissor(0,0,6,6);renderer.setViewport(0,0,6,6);
+        if(road){
+          this.track(1.5);
+          renderer.render(this.scene,this.camera);
+        }else renderer.render(this.cutaway.scene,this.cutaway.camera);
+      }finally{
+        renderer.setViewport(viewport);renderer.setScissor(scissor);renderer.setScissorTest(enabled);
+      }
+      if(road)requestAnimationFrame(()=>pass(false));
+      else performance.mark('model:buffers');
+    });
+    pass(true);
   }
   pickCamera(){
     this.lens=this.shots.get(this.key)||(['prediction','perception','vision'].includes(this.key)?'wide':'chase');
