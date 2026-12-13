@@ -1,8 +1,31 @@
+import {closeFirst,openFirst,firstError} from './first-view.js';
 // One navigation model for the studio, 3D viewer and driving lessons.
 const $=id=>document.getElementById(id);
 const html=document.documentElement;
 const menu=['start','tree','lesson','core'];
-let entrance,engine,serial=0,homeScroll=0;
+let entrance,engine,serial=0,homeScroll=0,primed=false;
+const runtime=()=>engine??=import(window.modelFiles.engine);
+let warmed=false;
+async function warm(){
+  if(warmed||!onHome()||document.hidden||navigator.connection?.saveData)return;
+  warmed=true;
+  try{await (await runtime()).warm();}
+  catch{warmed=false;}
+}
+function prepare(){
+  if(primed)return;
+  primed=true;
+  const net=navigator.connection;
+  if(net?.saveData||/2g/.test(net?.effectiveType))return;
+  for(const link of document.querySelectorAll('a[data-route][href*="?"]')){
+    link.addEventListener('pointerenter',warm,{once:true});
+    link.addEventListener('focus',warm,{once:true});
+  }
+  if(!net||net.effectiveType==='4g'){
+    const schedule=()=>setTimeout(()=>window.requestIdleCallback?requestIdleCallback(warm):warm(),1600);
+    if($('product-shot').complete)schedule();else $('product-shot').addEventListener('load',schedule,{once:true});
+  }
+}
 const onHome=()=>html.dataset.screen==='home';
 const scrollState=()=>html.toggleAttribute('data-scrolled',window.scrollY>42);
 addEventListener('scroll',scrollState,{passive:true});
@@ -43,23 +66,27 @@ async function display(){
     selectTab(course?(['turn','brake','overview','drive','coolant'].includes(search.get('lesson'))?'lesson':'core'):'tree');
     window.scrollTo(0,0);
     try{
-      engine??=import('./app.js');
-      const model=await engine;
+      if(!document.body.dataset.state)openFirst(search);
+      document.title=(search.has('case')?'弯道切入与跟车减速':course?'行驶工况':'自由拆解')+' · AI 系统工程';
+      const model=await runtime();
       if(ticket===serial)await model.navigate(search);
     }catch(error){
-      console.error(error);
+      if(ticket!==serial)return;
+      firstError();console.error(error);
       $('progress').hidden=false;$('progress').classList.add('error');
       $('progress-text').textContent='暂时无法显示三维模型。';
       const retry=document.createElement('button');retry.className='retry';retry.textContent='重新加载';
       retry.onclick=()=>location.reload();$('progress').append(retry);
     }
   }else{
+    closeFirst();
     if(engine)engine.then(m=>{if(onHome())m.suspend()}).catch(()=>{});
     html.dataset.screen='home';selectTab('start');
     document.title='AI 系统工程 · Model 3 焕新版';
     entrance??=import('./landing.js');
     const studio=await entrance;
     if(ticket!==serial)return;
+    prepare();
     const name=location.hash.slice(1);
     if(['landing','drive','computer','chip-detail'].includes(name)){
       await studio.ensureFocus();
@@ -96,3 +123,24 @@ addEventListener('popstate',()=>{
 });
 addEventListener('pagehide',()=>document.querySelectorAll('video').forEach(v=>v.pause()));
 display();
+// Register only after the first frame. A cache miss always uses the normal
+// network path, including on browsers with no service worker support.
+if('serviceWorker' in navigator&&window.isSecureContext&&!new URLSearchParams(location.search).has('qa')){
+  const prime=async()=>{
+    try{
+      const registration=await navigator.serviceWorker.register('./model-cache.js',{scope:'./',updateViaCache:'none'});
+      const controller=await navigator.serviceWorker.ready;
+      const notify=()=>{
+        const files=performance.getEntriesByType('resource').filter(r=>r.workerStart===0).map(r=>r.name);
+        controller.active?.postMessage('prime');
+        if(files.length)controller.active?.postMessage(files);
+      };
+      notify();
+      document.addEventListener('model-ready',notify,{once:true});
+      registration.installing?.addEventListener('statechange',()=>{
+        if(registration.active?.state==='activated')notify();
+      });
+    }catch{/* Private browsing and read-only storage use HTTP caching. */}
+  };
+  addEventListener('load',()=>setTimeout(prime,300),{once:true});
+}

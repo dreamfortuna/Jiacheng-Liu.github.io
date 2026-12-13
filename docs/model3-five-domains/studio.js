@@ -1,10 +1,9 @@
 import * as T from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {MeshoptDecoder} from './vendor/meshoptimizer/decoder.js';
+import {preview,refine} from './geometry-stream.js';
+import {inflate,packet} from './stream.js';
 import {finishVertex,finishFragment,backdropVertex,backdropFragment} from './studio-light.js';
 import {films} from './film-lessons.js';
 
-const dir='assets/studio/';
 const micro=new Set(['compute-board','media-board','package-a','package-b']);
 export const skateboard=['wheels','susp','rackassy','brFL','brFR','brRL','brRR','drives','pack','hvcables','carrierharness','coolfront','coolrear'];
 export const plate='housing/p-967e0c9c8b368c00';
@@ -22,21 +21,7 @@ const computerLayout={
 const slot=value=>({value});
 const vec=xyz=>new T.Vector3(...xyz);
 
-async function get(path){
-  const r=await fetch(dir+path);
-  if(!r.ok)throw new Error('无法读取 '+path+' ('+r.status+')');
-  return r;
-}
-async function glb(key){
-  const response=await get(key+'.glb.gzbin');
-  if(response.body&&typeof DecompressionStream==='function')
-    return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-  const {gunzipSync}=await import('./vendor/fflate/browser.js');
-  const bytes=gunzipSync(new Uint8Array(await response.arrayBuffer()));
-  return bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
-}
-async function gradeTable(){
-  const rgb=new Uint8Array(await (await get('agx.rgb')).arrayBuffer());
+function gradeTable(rgb){
   if(rgb.length!==32**3*3)throw new Error('色彩表不完整');
   const rgba=new Uint8Array(32**3*4);
   for(let i=0,j=0;i<rgb.length;i+=3,j+=4){
@@ -46,11 +31,9 @@ async function gradeTable(){
   t.minFilter=t.magFilter=T.LinearFilter;t.unpackAlignment=1;t.needsUpdate=true;
   return t;
 }
-export async function openStudio(){
-  const textures=new T.TextureLoader();
-  const [data,atlas,curve]=await Promise.all([
-    get('manifest.json').then(r=>r.json()),textures.loadAsync(dir+'lighting.png'),gradeTable()
-  ]);
+export function openStudio({studio:data,atlas:image,lut}){
+  const curve=gradeTable(lut),atlas=new T.Texture(image);
+  atlas.needsUpdate=true;
   atlas.flipY=false;atlas.colorSpace=T.NoColorSpace;
   atlas.generateMipmaps=false;atlas.minFilter=T.LinearFilter;
   return {data,atlas,curve};
@@ -61,11 +44,13 @@ export async function openStudio(){
 export function finishVariant(source,changes={},opacity=1){
   const uniforms={...source.uniforms,...changes,visibility:slot(opacity)};
   const transparent=source.transparent||opacity<1;
-  const m=new T.ShaderMaterial({
+  const instanced=!!source.userData.instanced;
+  const m=new T.RawShaderMaterial({
+    glslVersion:T.GLSL3,defines:instanced?{USE_INSTANCING:1}:{},
     name:source.name,uniforms,vertexShader:finishVertex,fragmentShader:finishFragment,
     side:T.DoubleSide,transparent,depthWrite:!transparent,toneMapped:false
   });
-  m.userData.studioMode=uniforms.mode.value;
+  m.userData.studioMode=uniforms.mode.value;m.userData.instanced=instanced;
   m.forceSinglePass=true;
   return m;
 }
@@ -74,8 +59,8 @@ export class Studio{
   constructor(view,{data,atlas,curve}){
     this.view=view;this.data=data;this.pending=new Map();this.loaded=new Set();
     this.deck=new Set(data.deck);this.packs=Object.keys(data.packs);this.materials=new Map();this.screens=new Map();
-    this.loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    this.uniforms={atlas:slot(atlas),curve:slot(curve),cards:slot(new Float32Array(data.cards.flat())),
+    this.previews=new Map();this.groups=new Map();this.queue=[];this.active=0;
+    this.uniforms={atlas:slot(atlas),curve:slot(curve),cards:slot(new Float32Array(data.cards.flat())),cardCount:slot(data.cards.flat().length/20),
       vehicle:slot(new T.Matrix4()),brake:slot(0),expose:slot(0),macro:slot(0),amber:slot(0),context:slot(0),xray:slot(0),
       signalTint:slot(new T.Color(0xff7839)),signalLevel:slot(0)};
     this.background=new T.ShaderMaterial({
@@ -109,11 +94,13 @@ export class Studio{
     }
     view.root.updateMatrixWorld(true);
   }
-  material(source){
-    if(this.materials.has(source.name))return this.materials.get(source.name);
+  material(source,instanced=false){
+    const key=source.name+(instanced?'|instances':'');
+    if(this.materials.has(key))return this.materials.get(key);
+    source.userData.instanced=instanced;
     const screen=source.name.match(/display[01]$/)?.[0];
     if(screen&&!this.screens.has(screen)){
-      const t=new T.TextureLoader().load(dir+screen+'.webp',()=>{this.view.dirty=true;});
+      const t=new T.TextureLoader().load(window.modelFiles[screen],()=>this.redraw());
       t.flipY=false;t.colorSpace=T.SRGBColorSpace;this.screens.set(screen,t);
     }
     const m=finishVariant(source,{
@@ -121,7 +108,7 @@ export class Studio{
       baseColor:slot(source.color.clone()),metallic:slot(source.metalness),roughness:slot(source.roughness),
       screenFace:slot(screen?1:0),screenMap:slot(this.screens.get(screen)||this.uniforms.atlas.value)
     });
-    this.materials.set(source.name,m);return m;
+    this.materials.set(key,m);return m;
   }
   needed(next){
     const {view,data}=this;
@@ -133,7 +120,12 @@ export class Studio{
       return this.packs.filter(name=>!micro.has(name)&&
         (['coach','rims','chassis'].includes(name)||matches(name,ids)));
     }
-    if(next.kind==='lesson')return this.packs.filter(name=>!micro.has(name));
+    if(next.kind==='lesson'){
+      const trace=view.catalog.traces[next.lesson];
+      const roots=next.include||trace;
+      return this.packs.filter(name=>!micro.has(name)&&(!roots||
+        ['coach','rims','chassis'].includes(name)||matches(name,roots)));
+    }
     if(next.id===view.catalog.root&&!next.fraction){
       if(next.shot in deckCameras)return this.packs.filter(name=>data.packs[name].some(id=>this.deck.has(id)));
       return ['coach','rims','chassis'];
@@ -141,30 +133,46 @@ export class Studio{
     const detailed=under(next.id,'computer');
     return this.packs.filter(name=>(detailed||!micro.has(name))&&matches(name,[next.id]));
   }
-  ensure(next){
-    const keys=this.needed(next).filter(name=>!this.loaded.has(name));
-    if(!keys.length)return;
-    return Promise.all(keys.map(name=>{
-      if(!this.pending.has(name)){
-        const task=this.loadPack(name).then(()=>this.loaded.add(name)).finally(()=>this.pending.delete(name));
-        this.pending.set(name,task);
-      }
-      return this.pending.get(name);
-    }));
+  redraw(){
+    this.view.dirty=true;
+    if(this.view.film)this.view.film.lastWidth=0;
   }
-  async loadPack(name){
-    const bytes=await glb(name);
-    const {scene}=await this.loader.parseAsync(bytes,dir);
-    const {view}=this,meshes=[],owners=new Set();
-    scene.traverse(mesh=>{
-      if(!mesh.isMesh)return;
+  ensure(next){
+    const keys=this.needed(next).filter(name=>!this.groups.has(name));
+    if(keys.length)return Promise.all(keys.map(key=>this.prepare(key))).then(()=>this.warmShaders());
+    if(this.warming)return this.warming;
+  }
+  warmShaders(){
+    if(this.warming)return this.warming;
+    if(this.warm)return;
+    // KHR_parallel_shader_compile keeps the orthographic view and inputs
+    // responsive while the driver links paint and background programs.
+    const {renderer,scene,camera}=this.view;
+    this.warming=renderer.compileAsync(scene,camera)
+      .then(()=>{this.warm=true;})
+      .finally(()=>{this.warming=null;});
+    return this.warming;
+  }
+  prepare(name){
+    if(this.groups.has(name))return Promise.resolve();
+    if(!this.previews.has(name)){
+      const job=this.install(name).finally(()=>this.previews.delete(name));
+      this.previews.set(name,job);
+    }
+    return this.previews.get(name);
+  }
+  async install(name){
+    const files=await packet(this.data.streams[name]);
+    const group=await preview(files.get(name),this.view.catalog.nodes);
+    const {view}=this,{meshes}=group,owners=new Set();
+    for(const mesh of meshes){
       const id=mesh.userData.owner;
       if(!view.items.has(id))throw new Error('未找到零件 '+id+' ('+name+')');
-      owners.add(id);meshes.push(mesh);
-    });
+      owners.add(id);
+    }
     for(const id of this.data.packs[name])if(!owners.has(id))throw new Error('缺少零件 '+id);
     for(const mesh of meshes){
-      const id=mesh.userData.owner,m=this.material(mesh.material);
+      const id=mesh.userData.owner,m=this.material(mesh.material,mesh.isInstancedMesh);
       const exterior=name==='coach'||name==='rims'||(name==='chassis'&&['brFL','brFR','brRL','brRR'].some(br=>view.descendant(id,br)));
       Object.assign(mesh.userData,{pickId:id,baseMaterial:m,exterior,pack:name,micro:micro.has(name)});
       mesh.material=m;mesh.visible=false;
@@ -174,7 +182,56 @@ export class Studio{
       view.leafMeshes.get(id).push(mesh);
       view.items.get(id).ob.add(mesh);
     }
-    view.dirty=true;
+    this.groups.set(name,group);
+    this.redraw();
+  }
+  async loadPack(name){
+    if(this.loaded.has(name))return;
+    if(this.pending.has(name))return this.pending.get(name);
+    const task=(async()=>{
+      await this.prepare(name);
+      const bytes=await inflate(name,'low');
+      await refine(bytes,this.groups.get(name));
+      this.loaded.add(name);
+      this.redraw();
+    })().finally(()=>this.pending.delete(name));
+    this.pending.set(name,task);
+    return task;
+  }
+  // Resolve only currently visible packs. Queued work follows the latest
+  // view. In-flight requests can finish and stay useful for the return trip.
+  enhance(next){
+    const names=this.needed(next);
+    // Prioritize the most visible surfaces before fine components on narrow links.
+    const priority=['coach','rims','chassis','pcb'];
+    if(next.kind==='film'||next.id===this.view.catalog.root&&!next.shot)
+      names.sort((a,b)=>(priority.includes(a)?priority.indexOf(a):99)-(priority.includes(b)?priority.indexOf(b):99));
+    this.target=names;
+    this.queue=names.filter(key=>!this.loaded.has(key)&&!this.pending.has(key));
+    this.failed=new Set();
+    this.progress();
+  }
+  progress(){
+    const retry=document.getElementById('retry-detail');
+    if(this.target.every(key=>this.loaded.has(key))){
+      if(document.body.dataset.quality!=='full')performance.mark('model:detail');
+      document.body.dataset.quality='full';
+      retry.hidden=true;
+      return;
+    }
+    document.body.dataset.quality='preview';
+    retry.hidden=!this.failed.size;
+    retry.onclick=()=>{
+      this.queue.push(...this.failed);this.failed.clear();this.progress();
+    };
+    while(this.active<2&&this.queue.length){
+      const key=this.queue.shift();
+      this.active++;
+      this.loadPack(key).catch(error=>{
+        console.warn(error);
+        if(this.target.includes(key))this.failed.add(key);
+      }).finally(()=>{this.active--;this.progress();});
+    }
   }
   setScope(spec){
     const full=spec.overview&&!spec.highlight;

@@ -277,7 +277,7 @@ export class VehicleView {
   }
   tick(now){
     requestAnimationFrame(this.tick);
-    if(document.hidden||this.suspended)return;
+    if(document.hidden||this.suspended||(!this.film&&!this.scope))return;
     if(this.film){this.film.tick(now);return;}
     if(this.tourCue?.visible){
       const elapsed=Math.max(0,now-this.cueStart)/2200,u=elapsed%1;

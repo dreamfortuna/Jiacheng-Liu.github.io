@@ -1,0 +1,13 @@
+{
+  "name": "model3-web-assets",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node generate-lod.mjs && node build.mjs",
+    "bundle": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "meshoptimizer": "1.0.1"
+  }
+}

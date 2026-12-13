@@ -12,11 +12,7 @@ const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const el=id=>document.getElementById(id);
 const color=(value,opacity=1)=>new T.MeshBasicMaterial({color:value,transparent:opacity<1,opacity,depthWrite:opacity===1,side:T.DoubleSide});
 const radToDeg=T.MathUtils.radToDeg;
-// Stretch the observation-to-actuation interval while keeping a single continuous clock.
-const slowStart=1.8,slowEnd=3.35;
-const screenTime=t=>Math.min(t,slowStart)/.55+Math.max(0,Math.min(t,slowEnd)-slowStart)/.18+Math.max(0,t-slowEnd)/.55;
-const slowIn=screenTime(slowStart),slowOut=screenTime(slowEnd);
-const simTime=u=>Math.min(u,slowIn)*.55+Math.max(0,Math.min(u,slowOut)-slowIn)*.18+Math.max(0,u-slowOut)*.55;
+import {slowStart,slowEnd,advanceFilm,cutinCaption} from './lesson-clock.js';
 
 function lamp(parent,position,c,r=.09){
   const mat=color(c);mat.depthTest=false;
@@ -146,7 +142,7 @@ export class CutinFilm {
     this.wheelRadius=wheelRadius;
     this.cutaway=new VehicleCutaway(source,builder,inspectPart);
   }
-  open(t=0,autoplay=true,key='cutin-case'){
+  setup(key){
     this.key=key;this.pickCamera();this.cutaway.configure(key);
     this.run=courseRun(key);this.scenario=this.run.sample;
     // Integrate the adjacent vehicle's actual trajectory once. Random seeks keep wheel phase.
@@ -174,8 +170,19 @@ export class CutinFilm {
       const block=document.createElement('div');block.append(document.createElement('span'),document.createElement('strong'));el('film-topic-meters').append(block);
     }
     ['前视采样','目标跟踪','智驾计算','底盘响应'].forEach((s,i)=>el('film-chain').children[i].textContent=s);
+  }
+  open(t=0,autoplay=true,key='cutin-case'){
+    if(this.prepared!==key)this.setup(key);
+    this.prepared=null;
     this.t=t;this.running=autoplay&&t<duration;this.last=null;this.lastText=-1;this.lastWidth=0;
     this.view.film=this;this.draw();
+  }
+  async prime(key){
+    this.setup(key);
+    this.prepared=key;
+    const renderer=this.view.renderer;
+    await Promise.all([renderer.compileAsync(this.scene,this.camera),
+      renderer.compileAsync(this.cutaway.scene,this.cutaway.camera)]);
   }
   pickCamera(){
     this.lens=this.shots.get(this.key)||(['prediction','perception','vision'].includes(this.key)?'wide':'chase');
@@ -254,7 +261,7 @@ export class CutinFilm {
     if(!this.running&&canvas.clientWidth===this.lastWidth&&canvas.clientHeight===this.lastHeight)return;
     if(this.running&&this.last!==null){
       const dt=Math.max(0,now-this.last)/1000;
-      this.t=Math.min(duration,this.scenario===sample?simTime(screenTime(this.t)+dt):this.t+dt*.55);
+      this.t=Math.min(duration,advanceFilm(this.key,this.t,dt));
     }
     this.last=now;if(this.t===duration)this.running=false;
     this.draw();
@@ -359,7 +366,7 @@ export class CutinFilm {
       el('film-accel').textContent=a.accel.toFixed(1);
       const lamps=[observing,a.observed,a.computing,a.requested];
       document.querySelectorAll('#film-chain li').forEach((node,i)=>node.classList.toggle('on',lamps[i]));
-      el('film-caption').textContent=t<1.4?'红色本车驶入左弯，橙色邻车位于左前方。':!a.observed?'橙车向右偏移，前视摄像头捕捉到横向运动。':!a.computing?'前视图像沿青色路径进入 HW4 计算板。':!a.requested?'智驾计算板已收到图像，正在评估邻车切入后的间距。':!a.brakeReceived?'HW4 同时请求转向和减速，黄色通往转向器，红色通往制动液压单元。':!a.hydraulic?'转向器收到请求，制动液压单元向左前制动钳传递压力。':a.left>.05?'前轮向左转，制动钳夹紧制动盘，轮速观测反馈给底盘控制器。':'橙车完成切入。本车释放制动，沿弯道跟车，车距逐渐恢复。';
+      el('film-caption').textContent=cutinCaption(a);
       if(this.key!=='cutin-case')this.lessonReadout(a);
       else{
         el('branch-vision').textContent=a.computing?'已接收图像':a.observed?'图像传输中':'监测邻车';

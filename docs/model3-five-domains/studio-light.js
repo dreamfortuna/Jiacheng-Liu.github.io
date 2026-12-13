@@ -16,7 +16,20 @@ vec3 sweep(vec2 coord){
 }
 `;
 
-export const finishVertex = coords + `
+// Use one GLSL program for the road, X-ray, turntable and every surface
+// finish. Three.js does not need separate fog, side or light permutations.
+export const finishVertex = `
+precision highp float;
+uniform mat4 modelMatrix,viewMatrix,projectionMatrix;
+uniform vec3 cameraPosition;
+uniform bool isOrthographic;
+in vec3 position,normal;
+in vec2 uv;
+#ifdef USE_INSTANCING
+in mat4 instanceMatrix;
+#endif
+#define varying out
+`+coords+`
 uniform mat4 vehicle;
 varying vec3 worldp,normalw,sight;
 varying vec2 tex;
@@ -35,7 +48,13 @@ void main(){
     gl_Position=projectionMatrix*viewMatrix*wp;
 }`;
 
-export const finishFragment = film + `
+export const finishFragment = `
+precision highp float;
+precision highp int;
+#define varying in
+#define texture2D texture
+out vec4 resultColor;
+`+film+`
 varying vec3 worldp,normalw,sight;
 varying vec2 tex;
 uniform vec3 baseColor,signalTint;
@@ -44,13 +63,23 @@ uniform float visibility,signalLevel,context,xray,macro;
 uniform int mode;
 uniform sampler2D screenMap;
 uniform vec4 cards[50];
+uniform int cardCount;
 #define sat(x) clamp(x,0.,1.)
 const vec3 cool=vec3(.82,.913,1.);
 const vec3 warm=vec3(1.,.973,.945);
 float p2(float x){return x*x;}
 float p5(float x){return x*x*x*x*x;}
 float softened(float x){x=sat(x);return x*x*x*(10.+x*(-15.+6.*x));}
-vec3 env(vec3 p,vec3 r,float blur) {
+float cardLight(vec2 hit,float blur,vec2 radius,vec2 size){
+    vec2 g=min(vec2(2.6),max(vec2(.00003),blur*size));
+    vec2 lo=radius-g;
+    vec2 f=(1.+g-hit)/(1.+g-lo);
+    float visibility=softened(f.x)*softened(f.y);
+    return visibility/(1.+.7*dot(g,g));
+}
+// Both paint lobes see the same ray and light-card intersections. Trace once,
+// then integrate only the different blur widths at each hit.
+vec3 env(vec3 p,vec3 r,float blur,float extra,out vec3 secondary) {
     vec3 result=vec3(.032,.039,.051);
     // Sample the Blender sweep where the reflected ray reaches the studio floor or back wall.
     float down=smoothstep(.0,.32,-r.z);
@@ -64,7 +93,8 @@ vec3 env(vec3 p,vec3 r,float blur) {
     result=mix(result,floorLight*(.08+.69*ambientMask),down);
     float back=smoothstep(.09,.57,r.y)*smoothstep(-.85,.6,wall.y)*(1.-smoothstep(4.0,8.0,wall.y));
     result=mix(result,wallLight*.64,back);
-    for(int i=0;i<10;++i) {
+    secondary=result;
+    for(int i=0;i<cardCount;++i) {
         vec4 cen=cards[5*i];
         vec4 z=cards[5*i+1];
         vec4 X=cards[5*i+2];
@@ -76,12 +106,9 @@ vec3 env(vec3 p,vec3 r,float blur) {
         if(depth<.0)continue;
         vec3 hit=p+r*depth-cen.xyz;
         vec2 uv=abs(vec2(dot(hit,X.xyz),dot(hit,Y.xyz)));
-        vec2 g=min(vec2(2.6),max(vec2(.00003),abs(blur*depth)*vec2(X.w,Y.w)));
-        vec2 lo=vec2(cen.w,z.w)-g;
-        vec2 f=(1.+g-uv)/(1.+g-lo);
-        float visibility=softened(f.x)*softened(f.y);
-        visibility/=1.+.7*dot(g,g);
-        result=mix(result,L,visibility);
+        vec2 radius=vec2(cen.w,z.w),size=vec2(X.w,Y.w);
+        result=mix(result,L,cardLight(uv,abs(blur*depth),radius,size));
+        if(extra>0.)secondary=mix(secondary,L,cardLight(uv,extra*depth,radius,size));
     }
     return result;
 }
@@ -117,10 +144,13 @@ void main(){
     float rough=roughness;
     vec3 c=vec3(0.);
     float alpha=1.;
+    vec3 second;
+    float width=screenFace>0.?.057:mode==1?.022:mode>=2&&mode<=6?.018:mode==8?.02:rough*rough*1.47;
+    vec3 primary=env(p,r,width,mode==1?.163:mode==9?.015:0.,second);
     if(mode==1){
         // Two specular lobes on the coloured ground coat and its dielectric clearcoat.
-        vec3 sharp=env(p,r,.022);
-        vec3 broad=env(p,r,.163);
+        vec3 sharp=primary;
+        vec3 broad=second;
         vec3 e=irradiance(p,n);
         vec3 lacquer=mix(vec3(.31,.008,.012),vec3(.415,.014,.019),smoothstep(.18,.72,1.-cosNV));
         lacquer=mix(lacquer,vec3(.093,.002,.004),smoothstep(.72,1.,1.-cosNV));
@@ -134,7 +164,7 @@ void main(){
         c*=mix(.58,1.,smoothstep(.165,.62,p.z));
     } else if(mode>=2&&mode<=6){
         // Thin tinted glass and polycarbonate; transparent surfaces are rasterised back to front.
-        vec3 film=env(p,r,.018);
+        vec3 film=primary;
         float F=.067+.56*graz;
         if(mode==2)alpha=.55;
         if(mode==3)alpha=.71;
@@ -148,16 +178,16 @@ void main(){
     } else if(mode==7){
         c=vec3(2.44,2.97,3.5);
     } else if(mode==8){
-        c=vec3(1.21,.006,.002)+.033*env(p,r,.02);
+        c=vec3(1.21,.006,.002)+.033*primary;
     } else {
         vec3 e=irradiance(p,n);
-        vec3 s=env(p,r,rough*rough*1.47);
+        vec3 s=primary;
         s=mix(s,e*.55,smoothstep(.22,.86,rough)*.86);
         vec3 f0=mix(vec3(.04),base,metallicity);
         vec3 F=f0+(max(vec3(1.-rough),f0)-f0)*graz;
         c=e*(1.-metallicity)*base*(1.-F)+F*s;
         c+=base*(.49*metallicity+.038)*e;
-        if (mode==9) {c*=.57;c+=env(p,r,.015)*(.023+.48*graz);}
+        if (mode==9) {c*=.57;c+=second*(.023+.48*graz);}
         if (mode==10) {c=(c*.56+base*.44)*.61;}
         if (mode==11) {c=(e*base*1.15+.022*s+.007)*(1.-.13*rough);}
         if (mode==12) {c=s*baseColor+.026*e;}
@@ -165,7 +195,7 @@ void main(){
         c*=ao;
         if(mode==10)c*=vec3(.68,.865,.95);
     }
-    if(screenFace>0.)c=texture2D(screenMap,tex).rgb*.92+.06*env(p,r,.057);
+    if(screenFace>0.)c=texture2D(screenMap,tex).rgb*.92+.06*primary;
     if(mode==8)c=brake>.5?vec3(6.0,.035,.010)+c*.26:c*.48;
     if(macro>.5){
         // Broad, warm front strip and cool rim for the electronics table.
@@ -187,7 +217,7 @@ void main(){
         c=mix(c,vec3(.125,.32,.50)*(.43+lightness+glint*1.8),.60);
         alpha=.46+glint*1.8;
     }
-    gl_FragColor=vec4(grade(c),clamp(alpha*visibility,0.,1.));
+    resultColor=vec4(grade(c),clamp(alpha*visibility,0.,1.));
 }
 `;
 

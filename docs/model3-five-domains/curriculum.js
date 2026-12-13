@@ -1,3 +1,4 @@
+export const lessonNames={overview:'博世五大功能域',turn:'自动转向',brake:'制动与轮速反馈',drive:'电驱动与动力传递',coolant:'热泵与跨域冷却'};
 export const routes = {
   overview: ['认识整车分工', '谁采集信息，谁作出请求，谁让车轮动作？先展开整车，找到五个功能域。'],
   turn: ['横向控制', '找到底盘域后，沿转向请求追到转向器，再看车轮转角如何反馈。'],

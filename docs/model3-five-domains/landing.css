@@ -16,7 +16,7 @@
 .photo-area::before,.photo-area::after{content:"";position:absolute;inset:0;z-index:-2;pointer-events:none}
 .photo-area::before{background:var(--glow) center/cover;filter:blur(30px);transform:scale(1.2)}
 .photo-area::after{z-index:0;background:linear-gradient(180deg,#080c1280,transparent 39%,transparent 60%,#080b105c 74%,#0b0e12 100%),linear-gradient(105deg,#060b1454,transparent 42%)}
-#landing #product-shot{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 48%;z-index:-1}
+#landing #product-shot{background:transparent 50% 48%/cover no-repeat;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 48%;z-index:-1}
 #landing .product-name,#landing .switchShot,#landing .focus-copy{position:absolute;z-index:1}
 .product-name{top:calc(var(--bar) + clamp(12px,2.1vh,38px));left:var(--pad);text-shadow:0 3px 35px #09112240}
 #landing .overline,#landing .eyebrow{font:550 12px/1.5 var(--mono);letter-spacing:.12em;display:flex;align-items:center;gap:13px}
@@ -63,7 +63,7 @@
 #landing #cinema .chapter button{color:#b7bfc6;font:14px/2 var(--mono);border-bottom:2px solid transparent}
 #landing #cinema .chapter .on{color:white;border-color:var(--signal)}
 #landing input[type=range]{accent-color:var(--signal)}
-@media(min-aspect-ratio:19/10) and (min-width:961px){#landing #product-shot{object-fit:contain;mask-image:linear-gradient(to right,transparent,#000 12% 88%,transparent)}}
+@media(min-aspect-ratio:19/10) and (min-width:961px){#landing #product-shot{background-size:contain;object-fit:contain;mask-image:linear-gradient(to right,transparent,#000 12% 88%,transparent)}}
 @media(max-aspect-ratio:135/100) and (min-width:801px){#landing #product-shot{object-fit:contain;mask-image:linear-gradient(transparent,#000 16% 84%,transparent)}}
 @media(max-width:960px){
  .focus-copy{align-items:flex-start;flex-direction:column;gap:18px}
@@ -82,7 +82,7 @@
  #landing #microPlay{min-width:0}#landing #microOpen{padding-left:8px}
  #landing .credits{font-size:12px}
  #landing #product-shot{object-fit:contain;mask-image:linear-gradient(transparent,#000 15% 81%,transparent)}
- #landing .vertical #product-shot{object-fit:cover;object-position:50% 45%}
+ #landing .vertical #product-shot{background-size:cover;background-position:50% 45%;object-fit:cover;object-position:50% 45%}
 }
 @media(max-width:600px){
  #landing{--rail:102px}
@@ -102,7 +102,7 @@
  #landing #watch,#landing .jumpNode{font-size:14px;gap:7px}
  #landing #watch svg{width:20px}#landing #watch small{font-size:11px}
  #landing .photo-area::after{background:linear-gradient(#03081074 0%,#060b124d 22%,transparent 36% 63%,#0b0e12db 82%,#0b0e12 97%)}
- #landing .vertical #product-shot{object-position:50% 40%}
+ #landing .vertical #product-shot{background-position:50% 40%;object-position:50% 40%}
  #landing #shot-list button{flex-basis:106px}
  #landing #shot-list img{height:51px}
  #landing .home-links{font-size:13px;gap:18px}

@@ -288,3 +288,7 @@ body[data-state=film] #modelSpace #viewport{background:#0d1826}
  #modelSpace #studio-camera{max-width:calc(100% - 57px);overflow:auto;scrollbar-width:none;gap:0}
  #modelSpace #studio-camera button{white-space:nowrap;padding:7px clamp(6px,2.43vw,13px)}
 }
+
+#modelSpace #retry-detail{position:absolute;z-index:5;right:15px;bottom:12px;color:#fff;background:#182733ed}
+html[data-screen=model] body[data-state] #modelSpace .progress:not(.error){position:absolute;inset:auto 12px 14px auto;width:auto;height:auto;padding:9px 14px;gap:10px;border-radius:8px;display:flex;pointer-events:none}
+html[data-screen=model] body[data-state] #modelSpace .progress[hidden]{display:none}

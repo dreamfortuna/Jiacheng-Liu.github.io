@@ -1,7 +1,7 @@
 import {VehicleView} from './viewer.js';
 import {openStudio,skateboard,deckCameras,plate} from './studio.js';
-import {assetBytes} from './packed.js';
-import {routes,topics,topicGroups} from './curriculum.js';
+import {catalogue,packet} from './stream.js';
+import {routes,topics,topicGroups,lessonNames} from './curriculum.js';
 import {AdasLab,labDefaults} from './adas-lab.js';
 import {AdasOverlays,overlayScope,overlayLegend} from './adas-overlays.js';
 import {CutinFilm} from './cutin-film.js';
@@ -18,7 +18,6 @@ const assemblyShots={
 const el=id=>document.getElementById(id);
 const make=(tag,text='',cls='')=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
 const colors={ap:'#bc5839',cab:'#588396',lv:'#ba8952',net:'#579286',hv:'#bd7935',ch:'#526e80',th:'#5d929a',body:'#7f8081'};
-const lessonNames={overview:'博世五大功能域',turn:'自动转向',brake:'制动与轮速反馈',drive:'电驱动与动力传递',coolant:'热泵与跨域冷却'};
 const escapeState=s=>({...s});
 const normalize=s=>s.toLocaleLowerCase().replace(/[\s()（）·-]/g,'');
 let model,notes,core,nodes,lessons,view,lab,overlays,ready=false,treeHistory=[],mode='tree',resumePoint=null,caseBookmark=null;
@@ -59,7 +58,11 @@ function transition(next,options={}){
   const progress=el('progress');
   progress.classList.remove('error');progress.querySelector('.retry')?.remove();
   const overview=next.kind==='tree'&&next.id===model.root||next.kind==='lesson'&&next.lesson==='overview';
-  const load=view.bank.ensure(next);
+  if(next.kind==='lesson'&&lessons.get(next.lesson).core){
+    const part=lessons.get(next.lesson).steps[next.step];
+    next.include=overlayScope(part.module||next.lesson,part.module?part.stage-1:next.step,part,next)?.include;
+  }
+  const load=view.bank.ensure(next)||(!document.body.dataset.state&&next.kind==='film'&&primeFilm(next.course));
   if(load){
     view.film?.pause();
     document.body.dataset.catalog='false';
@@ -68,6 +71,7 @@ function transition(next,options={}){
       if(sequence===navigation&&!view.suspended)transition(next,options);
     }).catch(error=>{
       if(sequence!==navigation)return;
+      document.dispatchEvent(new Event('model-failed'));
       console.error(error);
       progress.classList.add('error');el('progress-text').textContent='暂时无法显示模型。';
       progress.append(button('重新加载',()=>transition(next,options),'retry'));
@@ -75,11 +79,17 @@ function transition(next,options={}){
     return;
   }
   progress.hidden=true;
+  if(next.kind==='film'&&window.firstScene?.key===next.course){
+    next.time=window.firstScene.time;next.paused=!window.firstScene.playing;
+  }
   if(push&&(view.scope||view.film)){treeHistory.push(snapshot());if(treeHistory.length>80)treeHistory.shift();}
   if(view.film){film.pause();view.film=null;view.controls.enabled=true;view.dirty=true;}
   state=next;mode=next.kind==='film'?(lessons.get(next.course).core?'core':'lesson'):isCore()?'core':next.kind==='lesson'?'lesson':'tree';lessonMenu=false;resetSearch();
   render(resetDir,pose,immediate||!view.scope);
   routeChanged();
+  performance.mark('model:interactive');
+  document.dispatchEvent(new Event('model-ready'));
+  view.bank.enhance(next);
   if(!el('film-return').hidden)el('film-return').focus({preventScroll:true});
   if(next.kind==='lesson'&&!advance&&matchMedia('(max-width:690px)').matches)el('narrative').scrollIntoView({block:'nearest'});
 }
@@ -476,10 +486,11 @@ function render(resetDir=false,pose=null,immediate=false){
   el('view-tip').textContent=viewHint();
   el('announce').textContent=el('detail-title').textContent;
 }
-async function boot(initial){
-    const read=async name=>{const r=await fetch('assets/'+name,{cache:'no-cache'});if(!r.ok)throw new Error('读取文件失败 '+name);return r.json();};
-    let studio;
-    [model,notes,core,studio]=await Promise.all([assetBytes('assets/assembly.json').then(b=>JSON.parse(new TextDecoder().decode(b))),read('lessons.json'),read('adas.json'),openStudio()]);nodes=new Map(model.nodes.map(n=>[n.id,n]));
+async function boot(){
+    const data=await catalogue();
+    ({model,notes,core}=data);
+    const studio=openStudio(data);
+    nodes=new Map(model.nodes.map(n=>[n.id,n]));
     el('classroom-scope').textContent=core.scope;
     const overview={id:'overview',title:'博世五大功能域',summary:'按整车功能域依次讲解职责、输入和输出。',steps:model.domainOrder.map(id=>({id,label:nodes.get(id).label,...notes.domains[id]}))};
     lessons=new Map([overview,...notes.lessons].map(l=>[l.id,{...l,title:lessonNames[l.id]||l.title}]));
@@ -498,15 +509,37 @@ async function boot(initial){
       if(playing)view.tourSignal(currentStep().id,lessons.get(state.lesson).steps[state.step-1]?.id,overlays.motionPaths);
       view.dirty=true;
     });
+    view.suspended=document.documentElement.dataset.screen!=='model';
     ready=true;
 }
 export function suspend(){
     routeTicket++;navigation++;pauseTour();
     if(view){view.suspended=true;view.film?.pause();}
 }
+function start(){
+    return initializing??=boot().catch(error=>{initializing=null;throw error;});
+}
+let filmPreparation;
+function primeFilm(key){
+    if(filmPreparation)return filmPreparation;
+    if(film)return;
+    film=new CutinFilm(view,enter);
+    filmPreparation=film.prime(key).finally(()=>{filmPreparation=null;});
+    return filmPreparation;
+}
+export async function warm(){
+    await Promise.all([start(),packet('road')]);
+    if(document.documentElement.dataset.screen!=='home')return;
+    await view.bank.ensure({kind:'film',course:model.caseStudy.id});
+    if(document.documentElement.dataset.screen==='home'&&!navigator.connection?.saveData){
+      // Fetch the five-domain overview only after first paint and common car assets.
+      packet('systems').catch(()=>{});
+    }
+    if(document.documentElement.dataset.screen==='home'&&!document.body.dataset.state)await primeFilm(model.caseStudy.id);
+}
 export async function navigate(initial){
     const token=++routeTicket;
-    if(!ready)await (initializing??=boot(initial));
+    if(!ready)await start();
     if(token!==routeTicket||document.documentElement.dataset.screen!=='model')return;
     view.suspended=false;view.resize();view.dirty=true;
     treeHistory=[];resumePoint=caseBookmark=null;lessonMenu=false;

@@ -1,0 +1,22 @@
+# Model 3 网页资源构建
+
+GitHub Pages 直接发布 `docs/model3-five-domains`。编辑该目录下的源模块、样式表，以及本目录的 `template.html` 和 `worker.js`。通过下列命令生成入口、渲染模块、缓存脚本和启动数据。
+
+```sh
+cd scripts/model3
+npm install
+npm run build
+```
+
+使用 Node.js 22 或更高版本。在同一工作区仅修改了前端代码时，可以执行 `npm run bundle`，复用本机上次构建的 `.cache`。修改了装配数据、原模型、照明或材料时应完整重建。生成物与源码一同提交。
+
+## 资源与精度
+
+- `assets/assembly.json` 和 `assets/studio/manifest.json` 定义装配层次与空间锚点。
+- `generate-lod.mjs` 从现有 Blender 导出的高精度 GLB 生成逐网格简化版本。它使用本项目的单图元、归一化坐标、20 字节交错顶点、平移实例和 meshoptimizer 布局。
+- `build.mjs` 将目录、课程、照明和简化模型按使用范围分包，保留全部原始 GLB。更换模型导出格式时，同时检查 `geometry-stream.js` 的属性布局和数组顺序。
+- `model-cache.js` 使用本项目路径限定缓存范围。页面缓存随发行版本更新，模型缓存按文件内容标识复用。没有缓存支持时使用普通 HTTP 请求。
+
+## 验收
+
+在 HTTP 或 HTTPS 服务下打开首页、`?case=cutin`、`?view=tree`、`?lesson=overview` 和 `?node=computer&shot=twin`。在网络限速下检查首屏、时间轴拖动、镜头旋转和高清回填。可从浏览器性能面板读取 `first:home`、`first:catalogue`、`first:motion`、`model:interactive` 和 `model:detail` 标记。它们记录页面状态切换，屏幕实际绘制应另测下一帧。
