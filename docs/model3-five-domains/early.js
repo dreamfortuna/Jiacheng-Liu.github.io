@@ -26,5 +26,6 @@ if(model){
   const min=h<=550&&w>h?550:w<=600?689:670;
   const rail=w<=600?102:w<=850?111:Math.min(146,Math.max(100,h*.14));
   const portrait=w/(Math.max(h,min)-rail)<.98;
-  preload(files['media/'+(portrait?'portrait':w<=660?'hero-sm':'hero')],'image');
+  window.firstCover=files['media/'+(portrait?'portrait':w<=660?'hero-sm':'hero')];
+  preload(window.firstCover,'image');
 }

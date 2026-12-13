@@ -14,7 +14,7 @@ const media=(s,variant='')=>window.modelFiles['media/'+s+variant]||'media/'+s+va
 const number=n=>String(n).padStart(2,'0');
 const icons=shots.map(([key,label],i)=>{
   const button=document.createElement('button');
-  button.innerHTML='<img width="328" height="184" alt="" decoding="async" loading="lazy" fetchpriority="low" src="'+media(key,'-tile')+'"><span>'+label+'<b>'+number(i+1)+'</b></span>';
+  button.innerHTML='<img width="328" height="184" alt="" decoding="async" loading="lazy" fetchpriority="low" src="'+(window.modelThumbnails[key]||media(key,'-tile'))+'"><span>'+label+'<b>'+number(i+1)+'</b></span>';
   button.onclick=()=>choose(i);list.append(button);return button;
 });
 let index=0,src='',focus;
@@ -31,13 +31,13 @@ function refresh(){
   if(src===url)return;
   const first=!src;src=url;
   area.classList.toggle('vertical',portrait);area.classList.toggle('closeUp',index!==0);
-  area.style.setProperty('--glow','url('+media(shots[index][0],'-tile')+')');
-  if(first){
+  area.style.setProperty('--glow','url('+(window.modelThumbnails[shots[index][0]]||media(shots[index][0],'-tile'))+')');
+  if(first&&(!cover.complete||!cover.naturalWidth)){
     const image=window.modelThumbnails[portrait?'portrait':'hero'];
     cover.style.backgroundImage='url('+image+')';
     cover.addEventListener('load',()=>{cover.style.backgroundImage='';},{once:true});
-    performance.mark('first:home');
   }
+  if(first)performance.mark('first:home');
   if(cover.getAttribute('src')!==url)cover.src=url;
   cover.alt=shots[index][3]+' · 2024 Model 3 焕新版';
   if(!first&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&cover.animate)cover.animate([{opacity:.42,transform:'scale(1.018)'},{opacity:1,transform:'scale(1)'}],{duration:560,easing:'ease-out'});

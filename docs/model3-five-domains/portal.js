@@ -3,6 +3,14 @@ import {closeFirst,openFirst,firstError} from './first-view.js';
 const $=id=>document.getElementById(id);
 const html=document.documentElement;
 const menu=['start','tree','lesson','core'];
+// Let streaming HTML start the live timeline as soon as the header exists.
+// Binding the later controls must not restart or reset an early interaction.
+const direct=html.dataset.screen==='model';
+if(direct)openFirst(new URLSearchParams(location.search));
+document.addEventListener('DOMContentLoaded',connect,{once:true});
+function connect(){
+if(direct)$('modelSpace').inert=true;
+let primedView=direct;
 let entrance,engine,serial=0,homeScroll=0,primed=false;
 const runtime=()=>engine??=import(window.modelFiles.engine);
 let warmed=false;
@@ -74,7 +82,8 @@ async function display(){
     selectTab(course?(['turn','brake','overview','drive','coolant'].includes(search.get('lesson'))?'lesson':'core'):'tree');
     window.scrollTo(0,0);
     try{
-      if(!document.body.dataset.state)openFirst(search);
+      if(!document.body.dataset.state&&!primedView)openFirst(search);
+      primedView=false;
       document.title=(search.has('case')?'弯道切入与跟车减速':course?'行驶工况':'自由拆解')+' · AI 系统工程';
       // Yield the first paint to the tab selection and timeline before WebGL
       // initialization. Fetch the runtime concurrently, including on first tap.
@@ -155,4 +164,5 @@ if('serviceWorker' in navigator&&window.isSecureContext&&!new URLSearchParams(lo
     }catch{/* Private browsing and read-only storage use HTTP caching. */}
   };
   addEventListener('load',()=>setTimeout(prime,300),{once:true});
+}
 }

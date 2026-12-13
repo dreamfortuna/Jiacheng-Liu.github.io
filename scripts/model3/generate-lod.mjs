@@ -72,6 +72,7 @@ for(const key of keys){
     return [m.name,p.baseColorFactor.slice(0,3),p.metallicFactor,p.roughnessFactor,m.extras.studioMode,m.alphaMode==='BLEND'?1:0];
   });
   const verts=[],faces=[],attrs=[],copies=[];
+  const q=key==='coach'?8:16;
   let nv=0,ni=0;
   const first=new Map();
   g.nodes.forEach(n=>{if(!first.has(n.mesh))first.set(n.mesh,n);});
@@ -90,11 +91,13 @@ for(const key of keys){
     for(let j=0;j<mapping.length;j++){
       const offset=mapping[j]*12;if(offset>=buf.length)continue;
       for(let u=0;u<3;u++){
-        const p=raw[j*10+u],q=key==='coach'?8:16;
-        buf.writeInt16LE(Math.max(-32767,Math.min(32767,Math.round(p/q)*q)),offset+u*2);
+        const p=raw[j*10+u];
+        buf.writeInt16LE(Math.round(p/q),offset+u*2);
         buf.writeInt8(Math.round(raw[j*10+4+u]*127/32767),offset+6+u);
       }
-      for(let u=0;u<2;u++)buf[offset+10+u]=Math.round((raw[j*10+8+u]&65535)/257);
+      // During preview only the two touch screens sample UVs. Full GLBs
+      // always restore every original texture coordinate.
+      if(/display[01]$/.test(materials[prim.material][0]))for(let u=0;u<2;u++)buf[offset+10+u]=Math.round((raw[j*10+8+u]&65535)/257);
     }
     attrs.push([prim.material,next,tri.length,...a.min,...a.max]);
     verts.push(buf);faces.push(Buffer.from(new Uint16Array(tri).buffer));
@@ -117,9 +120,15 @@ for(const key of keys){
     }
     return row;
   });
-  const vb=enc.encodeGltfBuffer(Buffer.concat(verts),nv,12,'ATTRIBUTES');
+  // Delta code independent byte planes. Smooth normals and zero texture
+  // channels now compress together, without discarding any position bits.
+  const raw=Buffer.concat(verts),vb=Buffer.alloc(nv*12);
+  for(let c=0;c<12;c++)for(let i=0;i<nv;i++){
+    const j=i*12+c;
+    vb[c*nv+i]=raw[j]-(i?raw[j-12]:0);
+  }
   const ib=enc.encodeGltfBuffer(Buffer.concat(faces),ni,2,'TRIANGLES');
-  const json=Buffer.from(JSON.stringify({materials,attrs,rows,nv,ni,vl:vb.length,il:ib.length}));
+  const json=Buffer.from(JSON.stringify({materials,attrs,rows,nv,ni,q,vl:vb.length,il:ib.length}));
   const size=Buffer.alloc(4);size.writeUInt32LE(json.length);
   const pkg=gzipSync(Buffer.concat([size,json,vb,ib,...copies]),{level:9});
   writeFileSync(dest+key+'.gzbin',pkg);

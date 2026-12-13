@@ -1,5 +1,7 @@
 // Build the static GitHub Pages deployment from the editable source files.
 import {build} from 'esbuild';
+import {deepStrictEqual} from 'node:assert';
+import {readCatalogue} from '../../docs/model3-five-domains/catalogue.mjs';
 import {slices} from './detail.mjs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
@@ -21,13 +23,17 @@ function packet(key,values){
   const spec=Buffer.from(JSON.stringify(Object.entries(values).map(([name,b])=>[name,b.length])));
   const n=Buffer.alloc(4);n.writeUInt32LE(spec.length);
   const compressed=gzipSync(Buffer.concat([n,spec,...Object.values(values)]),{level:9});
-  const path='assets/quick/'+key+'.gzbin';
+  const path='assets/start-v2/'+key+'.gzbin';
   write(path,compressed);version(key,path);
   console.log(key,compressed.length);
 }
+// Use distinct URLs for incompatible encodings. A cached page can continue
+// reading its own decoder and old preview files throughout a Pages deployment.
 mkdirSync(join(web,'assets/quick'),{recursive:true});
+mkdirSync(join(web,'assets/start-v2'),{recursive:true});
 for(const name of ['display0','display1'])version(name,'assets/studio/'+name+'.webp');
 for(const name of ['hero','hero-sm','portrait'])version('media/'+name,'media/'+name+'.webp');
+for(const id of model.domainOrder)version('domain/'+id,'media/domain-'+id+'.webp');
 const groups={road:['coach','rims','chassis','pcb'],systems:[],circuits:['compute-board','media-board','package-a','package-b']};
 studio.streams={};
 for(const key of Object.keys(studio.packs)){
@@ -45,8 +51,28 @@ for(const [group,keys] of Object.entries(groups)){
 studio.slices=await slices(model,read,write,version);
 const lut=read('assets/studio/agx.rgb');
 for(let i=lut.length-1;i>=3;i--)lut[i]-=lut[i-3];
+function compact(source){
+  const {model:{nodes,...metadata},studio,core,notes}=source;
+  const byId=new Map(nodes.map((n,i)=>[n.id,i]));
+  const index=id=>byId.get(id);
+  const columns={},nulls=[];
+  for(const key of new Set(nodes.flatMap(Object.keys))){
+    columns[key]=nodes.map((n,i)=>{
+      if(key==='parent')return n.parent===null?-1:index(n.parent);
+      if(key==='children')return n.children.map(index);
+      if(n[key]===null)nulls.push([i,key]);
+      return n[key];
+    });
+  }
+  const map={...studio,anchors:nodes.map(n=>studio.anchors[n.id]),deck:studio.deck.map(index),
+    packs:Object.fromEntries(Object.entries(studio.packs).map(([k,ids])=>[k,ids.map(index)]))};
+  const bytes=Buffer.from(JSON.stringify({model:metadata,studio:map,columns,nulls,core,notes}));
+  // Match the uncompressed JSON representation (including JSON's -0 to 0 conversion).
+  deepStrictEqual(readCatalogue(JSON.parse(bytes)),JSON.parse(JSON.stringify(source)));
+  return bytes;
+}
 packet('catalogue',{
-  catalogue:Buffer.from(JSON.stringify({model,studio,core:json('adas'),notes:json('lessons')})),
+  catalogue:compact({model,studio,core:json('adas'),notes:json('lessons')}),
   lut,light:read('assets/studio/lighting.png')
 });
 const opts={bundle:true,write:false,minify:true,target:'es2022',charset:'utf8',absWorkingDir:web,legalComments:'inline'};
@@ -55,9 +81,13 @@ const engine=(await compiled({entryPoints:['app.js'],format:'esm',external:['./v
   plugins:[{name:'three-local',setup(b){
     b.onResolve({filter:/^three(\/|$)/},({path})=>({path:join(web,'vendor/three',path==='three'?'three.module.js':path.slice(6))}));
   }}]})).replace(/[ \t]+$/gm,'');
-write('vehicle.min.js',engine+'\n');version('engine','vehicle.min.js');
-const sheets=['style','adas-classroom','adas-lab','console','navigation','landing','cockpit','first-view'];
-const css=await compiled({stdin:{contents:sheets.map(k=>'@import "./'+k+'.css";').join('\n'),loader:'css',resolveDir:web}});
+write('vehicle-v2.min.js',engine+'\n');version('engine','vehicle-v2.min.js');
+// Send navigation and the usable first view before the detailed instrument
+// styles. Keep all three in the same HTML response on single-page hosts.
+const styles=sheets=>compiled({stdin:{contents:sheets.map(k=>'@import "./'+k+'.css";').join('\n'),loader:'css',resolveDir:web}});
+const css=await styles(['style','navigation','first-view']);
+const landing=await styles(['landing']);
+const controls=await styles(['adas-classroom','adas-lab','console','cockpit']);
 const nodes=new Map(model.nodes.map(n=>[n.id,n]));
 function roots(keys){
   const names=new Set();
@@ -88,7 +118,7 @@ const portal=await compiled({entryPoints:['portal.js'],format:'iife',external:['
     __THUMBNAILS__:JSON.stringify(Object.fromEntries(['hero','portrait'].map(name=>
       [name,'data:image/webp;base64,'+read('media/'+name+'-tile.webp').toString('base64')])) )}});
 let html=readFileSync(join(here,'template.html'),'utf8');
-for(const [key,value] of Object.entries({EARLY:early,SHEET:css,PORTAL:portal})){
+for(const [key,value] of Object.entries({EARLY:early,SHEET:css,PORTAL:portal,LANDING:landing,CONTROLS:controls})){
   if(value.toLowerCase().includes('</script'))throw Error('unsafe closing tag '+key);
   html=html.replace('/* '+key+' */',()=>value);
 }

@@ -31,10 +31,14 @@
     <button id="expand" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/></svg></button>
   </div>
 </header>
+<section id="fast-view" aria-label="系统速览" hidden></section>
+<script>/* PORTAL */</script>
+<style>/* LANDING */</style>
 <main id="landing" aria-label="Model 3 系统工程">
   <section class="showcase" aria-roledescription="轮播图" aria-label="整车与系统特写">
     <div class="photo-area">
       <img id="product-shot" alt="红色 Model 3 焕新版" fetchpriority="high" width="1920" height="1080">
+      <script>if(window.firstCover)document.getElementById('product-shot').src=window.firstCover</script>
       <div class="product-name">
         <div class="overline" id="product-tag">2024　/　双电机全轮驱动</div>
         <h1><span id="product-title">Model 3</span><small>焕新版</small></h1>
@@ -146,7 +150,7 @@
     <div class="chapter"><button data-at="0">00:00 前侧</button><button data-at="16">00:16 底盘</button><button data-at="30">00:30 俯瞰</button><button data-at="44">00:44 车尾</button></div>
   </dialog>
 </main>
-<section id="fast-view" aria-label="系统速览" hidden></section>
+<style>/* CONTROLS */</style>
 <main class="workbench" id="modelSpace" aria-label="汽车系统交互模型">
 <aside class="navigator"><div class="nav-heading"><h2 id="nav-title">装配目录</h2><span id="nav-count"></span><button type="button" id="collapseList" aria-label="关闭目录">×</button></div>
 <label class="searchbox"><span class="search-icon" aria-hidden="true"></span><input type="search" id="search" aria-label="搜索模型部件" placeholder="搜索名称、接口或料号" autocomplete="off"></label>
@@ -222,5 +226,4 @@
 <a href="vendor/fflate/LICENSE" target="_blank" rel="noopener">fflate 许可证</a></div></dialog>
 <div id="announce" class="sr-only" aria-live="polite"></div>
 
-<script>/* PORTAL */</script>
 </body></html>

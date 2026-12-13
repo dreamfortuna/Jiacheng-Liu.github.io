@@ -1,5 +1,6 @@
 // Each versioned packet is immutable. Preload, direct visits and subsequent
 // navigation consume the same response, including on the local offline server.
+import {readCatalogue} from './catalogue.mjs';
 const inflight=new Map();
 const url=file=>window.modelFiles[file];
 
@@ -62,7 +63,7 @@ export function packet(name){
 
 export async function catalogue(){
   const bytes=await packet('catalogue');
-  const data=JSON.parse(new TextDecoder().decode(bytes.get('catalogue')));
+  const data=readCatalogue(JSON.parse(new TextDecoder().decode(bytes.get('catalogue'))));
   const light=bytes.get('light');
   const lut=bytes.get('lut').slice();
   // The build stores channel deltas. Restore the exact Blender colour lookup table.

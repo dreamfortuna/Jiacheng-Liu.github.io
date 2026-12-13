@@ -2,7 +2,8 @@ import {startRoad} from './first-road.js';
 import {lessonNames,topics} from './curriculum.js';
 window.modelThumbnails=__THUMBNAILS__;
 
-const first=document.getElementById('fast-view'),main=document.getElementById('modelSpace');
+const first=document.getElementById('fast-view');
+const inert=value=>document.getElementById('modelSpace')?.toggleAttribute('inert',value);
 const domains=__DOMAINS__;
 const courses=__COURSES__;
 for(const [key,item] of Object.entries(courses))item.title=lessonNames[key]||topics[key]?.title||item.title;
@@ -16,7 +17,7 @@ let open=false;
 export function closeFirst(){
   window.firstScene?.close();window.firstScene=null;
   first.hidden=true;first.dataset.visible='false';first.replaceChildren();
-  main.inert=false;document.body.removeAttribute('data-starting');open=false;
+  inert(false);document.body.removeAttribute('data-starting');open=false;
 }
 function showCar(params){
   const id=params.get('node')||'',name=id.split('/')[0];
@@ -27,16 +28,24 @@ function showCar(params){
   const key=pose==='twin'?'twin':shots.includes(pose)?pose:covers[name]||covers[family?.[0]]||'hero';
   const still=key==='hero'?' style="background-image:url('+window.modelThumbnails.hero+')"':'';
   const asset=key+(innerWidth<=680?'-sm':'');
-  const full=key==='hero'&&!navigator.onLine?window.modelThumbnails.hero:window.modelFiles['media/'+asset]||'media/'+asset+'.webp';
+  const domainPhoto=family?.[0]===name&&window.modelFiles['domain/'+name];
+  const full=domainPhoto||(key==='hero'&&!navigator.onLine?window.modelThumbnails.hero:
+    window.modelFiles['media/'+asset]||'media/'+asset+'.webp');
   const list=domains.map(([k,label])=>anchor('node='+k,label,name===k)).join('');
   const links=family?family[2].map(([k,label])=>anchor('node='+k,label,k===name)).join(''):list;
   const tools=shots.map((s,i)=>anchor('view=tree'+(i?'&amp;shot='+s:''),['整车','前灯','车轮','车尾','底盘','前桥','接口'][i],key===s)).join('');
   const expanded=id==='HIGHLAND'&&params.get('assembled')!=='1';
+  const canExpand=(!id||id==='HIGHLAND')&&['hero','lamp','wheel','tail'].includes(key);
+  const photo='<img class="quick-image" src="'+full+'" alt="'+(model||homeName)+'" fetchpriority="low">';
+  const view=expanded?'<div class="domain-layout">'+domains.map(([k,label],i)=>
+    '<a data-route href="./?node='+k+'"><img alt="" src="'+window.modelFiles['domain/'+k]+'">'+
+    '<span><small>0'+(i+1)+'</small>'+label+'</span></a>').join('')+'</div>':
+    canExpand?'<a class="quick-expand" href="./?node=HIGHLAND" data-route aria-label="展开五大功能域">'+photo+'</a>':photo;
   return '<div class="quick-rail"><h2>装配目录</h2>'+anchor('view=tree','整车装配',!id)+list+'</div>'+
-    '<div class="quick-car"><div class="quick-head"><small>2024　 /　MODEL 3</small><h1>'+(model||homeName)+'</h1></div>'+
-    '<div class="quick-media"'+still+'><div class="quick-poses">'+tools+'</div>'+
-    '<img class="quick-image" src="'+full+'" alt="'+(model||homeName)+'" fetchpriority="high"></div>'+
-    '<div class="quick-inspect"><h2>'+(family?family[1]:'五大功能域')+'</h2><div>'+links+'</div>'+
+    '<div class="quick-car"><div class="quick-head"><small>2024　 /　MODEL 3</small><h1>'+(expanded?'五大功能域':model||homeName)+'</h1></div>'+
+    '<div class="quick-media"'+(expanded?'':still)+'><div class="quick-poses">'+tools+'</div>'+view+'</div>'+
+    '<div class="quick-inspect">'+(expanded?'<div class="quick-actions">'+anchor('view=tree','合拢本层')+anchor('lesson=overview','开始系统讲解')+'</div>':
+      '<h2>'+(family?family[1]:'五大功能域')+'</h2><div>'+links+'</div>')+
     (!family&&!expanded?'<div class="quick-actions">'+anchor('node=HIGHLAND','展开五大功能域')+anchor('lesson=overview','开始系统讲解')+anchor('case=cutin','弯道切入')+'</div>':'')+'</div></div>';
 }
 function showCourse(key){
@@ -56,11 +65,11 @@ export function openFirst(params){
     (params.get('case')==='cutin'||params.get('view')==='classroom'?'cutin-case':params.get('view')==='adas'?'vision':'');
   const drive=Object.hasOwn(courses,key);
   first.innerHTML=drive?showCourse(key):showCar(params);
-  main.inert=true;document.body.dataset.starting='true';first.hidden=false;open=true;
+  inert(true);document.body.dataset.starting='true';first.hidden=false;open=true;
   if(drive)window.firstScene=startRoad(first,key);
   else{
-    const image=first.querySelector('img');
-    image.onload=()=>image.parentElement.style.backgroundImage='';
+    const image=first.querySelector('.quick-image');
+    if(image)image.onload=()=>image.closest('.quick-media').style.backgroundImage='';
   }
   first.dataset.visible='true';performance.mark(drive?'first:motion':'first:catalogue');
 }

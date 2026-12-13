@@ -39,9 +39,18 @@ function geometry(vertices,indices,low,offset,count,indexOffset,indexCount,min,m
 export async function preview(bytes,nodes){
   await MeshoptDecoder.ready;
   const len=new DataView(bytes.buffer,bytes.byteOffset).getUint32(0,true);
-  const {materials,attrs,rows,nv,ni,vl,il}=json(bytes,4,len);
+  const {materials,attrs,rows,nv,ni,q,vl,il}=json(bytes,4,len);
   const start=4+len;
-  const positions=decode(bytes.subarray(start,start+vl),nv,12,'ATTRIBUTES');
+  if(vl!==nv*12||!(q===8||q===16))throw Error('预览数据版本不匹配');
+  const positions=new Uint8Array(vl);
+  for(let c=0;c<12;c++){
+    let value=0;
+    for(let i=0;i<nv;i++)positions[i*12+c]=value+=bytes[start+c*nv+i];
+  }
+  const xyz=new Int16Array(positions.buffer);
+  for(let j=0;j<xyz.length;j+=6)for(let k=0;k<3;k++){
+    xyz[j+k]=Math.max(-32767,Math.min(32767,xyz[j+k]*q));
+  }
   const indices=new Uint16Array(decode(bytes.subarray(start+vl,start+vl+il),ni,2,'TRIANGLES').buffer);
   let vo=0,io=0;
   const geometries=attrs.map(([,count,n,...bounds])=>{
